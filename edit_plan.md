@@ -42,7 +42,7 @@ DGP 계산에서 가장 중요한 휘도 구간은 300~1000 cd/m²입니다. 이
 - **Stage 1**: 합성 데이터(S2R-HDR)로 파노라마의 구조적 특징을 학습
 - **Stage 2**: 실측 데이터(Laval)로 물리적 휘도 정합성을 보정
 
-Stage 2에서는 Stage 1의 구조적 지식을 보존하기 위해 LoRA(Low-Rank Adaptation)를 사용합니다. 원본 가중치는 동결하고, 소수의 추가 파라미터만 학습하여 효율적으로 물리적 보정을 수행합니다.
+Stage 2에서는 Stage 1의 구조적 지식을 보존하기 위해 S2R-Adapter(Sim-to-Real Adapter)를 사용합니다. 원본 가중치는 동결하고, 3-브랜치 구조(shared + r1=1 + r2=128)로 효율적인 도메인 적응을 수행합니다. scale1, scale2 파라미터로 도메인 유사도에 따른 비율을 동적으로 조절할 수 있습니다.
 
 ---
 
@@ -111,11 +111,14 @@ Stage 1에서는 S2R-HDR 합성 데이터셋으로 HDR 파노라마의 구조적
 
 물리 손실(L_phys)은 DTAM 가중치와 PU21 인코딩을 결합합니다. 예측 휘도와 정답 휘도를 각각 PU21로 인코딩한 후, DTAM 가중치를 곱한 L1 손실을 계산합니다.
 
-#### LoRA 어댑터 구현
+#### S2R-Adapter 구현
 
-Stage 1에서 학습된 구조적 지식을 보존하면서 물리적 보정을 수행하기 위해 LoRA를 사용합니다. 원본 레이어의 가중치는 동결하고, 저랭크 행렬(A, B)만 학습합니다.
+Stage 1에서 학습된 구조적 지식을 보존하면서 물리적 보정을 수행하기 위해 S2R-Adapter를 사용합니다. 원본 레이어의 가중치는 동결하고, 3-브랜치 구조(shared + transfer1 + transfer2)만 학습합니다:
+- **Transfer1 (r1=1)**: 빠른 도메인 적응
+- **Transfer2 (r2=128)**: 상세 물리 특성 학습
+- **scale1, scale2**: 도메인 유사도에 따른 비율 동적 조절
 
-rank=16으로 설정하면 전체 파라미터의 약 6%만 학습하면서도 효과적인 보정이 가능합니다.
+3-브랜치 구조로 전체 파라미터의 약 7-8%만 학습하면서도 효과적인 보정이 가능합니다.
 
 #### 일관성 손실
 
@@ -168,7 +171,7 @@ DGP 계산의 정확도를 평가하기 위해 다음 메트릭을 구현합니�
 |------|------|
 | `training/dtam.py` | DTAM 가중치 함수 |
 | `training/pu21.py` | PU21 인코딩 |
-| `training/lora.py` | LoRA 어댑터 |
+| `training/s2r_adapter.py` | S2R-Adapter (3-브랜치 도메인 적응) |
 | `train_stage1.py` | Stage 1 학습 스크립트 |
 | `train_stage2.py` | Stage 2 학습 스크립트 |
 | `inference/validation_pipeline.py` | 검증 파이프라인 |
@@ -193,7 +196,7 @@ DGP 계산의 정확도를 평가하기 위해 다음 메트릭을 구현합니�
 6. DTAM 가중치 함수
 7. PU21 인코딩
 8. Physical Loss 함수
-9. LoRA 어댑터
+9. S2R-Adapter
 10. Consistency Loss
 
 ### Phase 4: 학습 스크립트
