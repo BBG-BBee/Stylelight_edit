@@ -101,17 +101,20 @@ PU21(Perceptually Uniform 2021) 인코딩을 구현합니다.
 
 간단 모드(simple)와 전체 모드(full)를 지원합니다. 간단 모드는 세 개의 파라미터(a, b, c)를 사용하는 단순한 변환이고, 전체 모드는 더 정확한 변환을 제공합니다. 역변환 함수도 구현되어 있어 PU21 값을 다시 휘도로 변환할 수 있습니다.
 
-#### training/lora.py
+#### training/s2r_adapter.py
 
-Low-Rank Adaptation(LoRA) 어댑터를 구현합니다.
+S2R-Adapter (Sim-to-Real Adapter)를 구현합니다. S2R-HDR 논문의 3-브랜치 도메인 적응 구조입니다.
 
-Stage 2 학습에서는 Stage 1의 구조적 지식을 보존하면서 물리적 보정만 수행해야 합니다. LoRA는 원본 가중치를 동결하고 저랭크 행렬만 학습하여 이를 효율적으로 달성합니다.
+Stage 2 학습에서는 Stage 1의 구조적 지식을 보존하면서 물리적 보정만 수행해야 합니다. S2R-Adapter는 3-브랜치 구조로 효율적인 도메인 적응을 달성합니다:
+- **Shared branch**: 원본 가중치 (동결)
+- **Transfer1 (r1=1)**: 빠른 도메인 적응
+- **Transfer2 (r2=128)**: 상세 물리 특성 학습
 
-`LoRALayer` 클래스는 Linear 레이어용, `LoRAConv2d` 클래스는 Conv2d 레이어용입니다. 두 클래스 모두 원본 레이어를 래핑하고, 순전파 시 원본 출력에 LoRA 출력을 더합니다.
+`S2RAdapterLinear` 클래스는 Linear 레이어용, `S2RAdapterFullyConnected` 클래스는 StyleGAN2의 FullyConnectedLayer용입니다. 두 클래스 모두 원본 레이어를 래핑하고, scale1/scale2로 도메인 유사도에 따른 비율을 동적으로 조절합니다.
 
-`apply_lora_to_generator` 함수는 Generator의 특정 레이어(affine, conv)에 LoRA를 자동으로 적용합니다. rank=16으로 설정하면 전체 파라미터의 약 6%만 학습하면서도 효과적인 보정이 가능합니다.
+`apply_s2r_adapter_to_generator` 함수는 Generator의 affine 레이어에 S2R-Adapter를 자동으로 적용합니다. 3-브랜치 구조로 전체 파라미터의 약 7-8%만 학습하면서도 효과적인 보정이 가능합니다.
 
-학습 완료 후 `merge_lora_weights` 함수로 LoRA 가중치를 원본에 병합하면, 추론 시 추가 연산 없이 사용할 수 있습니다.
+학습 완료 후 `merge_adapter_weights` 함수로 어댑터 가중치를 원본에 병합하면, 추론 시 추가 연산 없이 사용할 수 있습니다.
 
 ---
 
@@ -131,14 +134,14 @@ CLI 옵션으로 데이터셋 경로, 배치 크기, 학습 기간, 증강 설�
 
 Stage 2 학습(물리 보정)을 위한 스크립트입니다.
 
-Laval 실측 데이터셋을 사용하여 물리적 휘도 정합성을 보정합니다. Stage 1 체크포인트를 로드하고 LoRA를 적용한 후, DTAM과 PU21을 활용한 물리 손실로 학습합니다.
+Laval 실측 데이터셋을 사용하여 물리적 휘도 정합성을 보정합니다. Stage 1 체크포인트를 로드하고 S2R-Adapter를 적용한 후, DTAM과 PU21을 활용한 물리 손실로 학습합니다.
 
 손실 함수는 세 가지 요소로 구성됩니다:
 - L_phys: DTAM 가중치 적용 물리 손실
 - L_consist: Stage 1과의 구조적 일관성 손실
 - L_GAN: 기본 적대적 손실
 
-CLI 옵션으로 LoRA 랭크, DTAM 파라미터, 손실 가중치 등을 조정할 수 있습니다.
+CLI 옵션으로 S2R-Adapter 설정(r1, r2, scale), DTAM 파라미터, 손실 가중치 등을 조정할 수 있습니다.
 
 ---
 
@@ -195,7 +198,7 @@ Stylelight_edit/
 │   ├── loss.py                       [수정] Physical/Consistency Loss 추가
 │   ├── dtam.py                       [신규] DTAM 가중치 함수
 │   ├── pu21.py                       [신규] PU21 인코딩
-│   └── lora.py                       [신규] LoRA 어댑터
+│   └── s2r_adapter.py                [신규] S2R-Adapter (3-브랜치 도메인 적응)
 │
 ├── inference/
 │   ├── __init__.py                   [신규]
@@ -218,7 +221,7 @@ Stylelight_edit/
 |------|------|-----------|
 | **DTAM** | 전이 구간(300~1000 cd/m²)에 높은 학습 가중치 부여 | training/dtam.py |
 | **PU21** | 물리적 휘도를 지각적으로 균일한 값으로 변환 | training/pu21.py |
-| **LoRA** | Stage 1 구조 보존하면서 효율적인 물리 보정 | training/lora.py |
+| **S2R-Adapter** | Stage 1 구조 보존하면서 효율적인 물리 보정 (3-브랜치) | training/s2r_adapter.py |
 | **Softplus** | 비음수 물리적 휘도 출력 보장 | training/networks.py |
 | **Full FP32** | HDR 동적 범위 정밀하게 표현 | train.py |
 
