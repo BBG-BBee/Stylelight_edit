@@ -8,4 +8,10 @@ __pycache__/
 site/
 
 # 선별 재개용 중간 파일
-data_splits/selection/*.partial.jsonl
+data_splits/selection/**/*.partial.jsonl
+
+# 초해상도 가중치 (허깅페이스 deepinv/swinir 또는 공식 GitHub 배포본)
+001_classicalSR_*.pth
+
+# Claude Code 개인 설정
+.claude/settings.local.json
