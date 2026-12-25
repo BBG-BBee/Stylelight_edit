@@ -92,13 +92,13 @@ if cuda_home and not nvcc_found:
         except Exception:
             pass
 
-# nvcc와 PyTorch CUDA 버전 비교
+# nvcc와 PyTorch CUDA 버전 비교 (custom op를 켤 때만 nvcc가 필요하다)
 if nvcc_version and pytorch_cuda_version:
-    nvcc_major = nvcc_version.split('.')[0]
-    pytorch_major = pytorch_cuda_version.split('.')[0]
-    if nvcc_major != pytorch_major:
-        print(f"  - [경고] nvcc 버전({nvcc_version})과 PyTorch CUDA 버전({pytorch_cuda_version}) 불일치!")
-        print(f"    CUDA 커널 JIT 컴파일 실패 가능성 있음")
+    nvcc_mm = '.'.join(nvcc_version.split('.')[:2])
+    pytorch_mm = '.'.join(pytorch_cuda_version.split('.')[:2])
+    if nvcc_mm != pytorch_mm:
+        print(f"  - [경고] nvcc 버전({nvcc_version})과 PyTorch CUDA 버전({pytorch_cuda_version}) 불일치")
+        print(f"    STYLELIGHT_CUSTOM_OPS=1일 때 CUDA 커널 빌드가 실패하거나 동작하지 않을 수 있음")
     else:
         print(f"  - [OK] nvcc와 PyTorch CUDA 버전 호환됨")
 
@@ -181,19 +181,23 @@ else:
     except Exception as e:
         print(f"  - MSVC 확인 실패: {e}")
 
-# 6. TORCH_CUDA_ARCH_LIST 확인
-print(f"\n[5] CUDA 아키텍처 설정")
-arch_list = os.environ.get('TORCH_CUDA_ARCH_LIST', '')
-if arch_list:
-    print(f"  - TORCH_CUDA_ARCH_LIST: {arch_list}")
-    # 호환되지 않는 아키텍처 확인
-    incompatible = ['10.0', '10.3', '11.0', '12.0', '12.1']
-    found_incompatible = [a for a in incompatible if a in arch_list]
-    if found_incompatible:
-        print(f"  - [경고] PyTorch 2.x와 호환되지 않는 아키텍처 포함: {found_incompatible}")
-        print(f"    setup_env.py가 자동으로 수정합니다")
-else:
-    print(f"  - TORCH_CUDA_ARCH_LIST: 설정되지 않음 (setup_env.py가 자동 설정)")
+# 6. GPU 아키텍처 지원 확인
+print(f"\n[5] GPU 아키텍처 지원")
+print(f"  - TORCH_CUDA_ARCH_LIST: {os.environ.get('TORCH_CUDA_ARCH_LIST', '') or '설정되지 않음 (custom op 빌드 시 PyTorch 기본값 사용)'}")
+print(f"  - custom op: {'켜짐' if os.environ.get('STYLELIGHT_CUSTOM_OPS') == '1' else '꺼짐 (참조 구현 사용)'}")
+try:
+    import torch
+    if torch.cuda.is_available():
+        major, minor = torch.cuda.get_device_capability(0)
+        device_arch = f"sm_{major}{minor}"
+        supported = torch.cuda.get_arch_list()
+        print(f"  - 장치 아키텍처: {device_arch}, PyTorch 빌드: {supported}")
+        if device_arch in supported or any(a.startswith(f"sm_{major}") for a in supported):
+            print(f"  - [OK] 이 PyTorch 빌드에서 현재 GPU를 사용할 수 있습니다")
+        else:
+            print(f"  - [오류] 이 PyTorch 빌드에는 {device_arch}용 코드가 없습니다. RTX 5090(sm_120)은 CUDA 12.8 빌드가 필요합니다")
+except Exception as e:
+    print(f"  - GPU 아키텍처 확인 실패: {e}")
 
 # 7. Linux CCCL 경로 확인
 if is_linux() and hasattr(sys, 'prefix'):
@@ -225,38 +229,46 @@ issues = []
 if not torch.cuda.is_available():
     issues.append("PyTorch가 CUDA를 사용할 수 없습니다")
 
-if not cuda_home:
-    issues.append("CUDA_HOME 환경변수가 설정되지 않았습니다")
+if torch.cuda.is_available():
+    major, minor = torch.cuda.get_device_capability(0)
+    supported = torch.cuda.get_arch_list()
+    if f"sm_{major}{minor}" not in supported and not any(a.startswith(f"sm_{major}") for a in supported):
+        issues.append(f"이 PyTorch 빌드에는 sm_{major}{minor}용 코드가 없습니다")
 
-if not nvcc_found:
-    issues.append("nvcc를 찾을 수 없습니다")
+# 컴파일 도구는 custom op를 켤 때만 필요합니다. 기본은 참조 구현을 쓰므로 없어도 학습할 수 있습니다.
+if os.environ.get('STYLELIGHT_CUSTOM_OPS') == '1':
+    if not cuda_home:
+        issues.append("CUDA_HOME 환경변수가 설정되지 않았습니다")
 
-if nvcc_version and pytorch_cuda_version:
-    nvcc_major = nvcc_version.split('.')[0]
-    pytorch_major = pytorch_cuda_version.split('.')[0]
-    if nvcc_major != pytorch_major:
-        issues.append(f"nvcc({nvcc_version})와 PyTorch CUDA({pytorch_cuda_version}) 버전 불일치")
+    if not nvcc_found:
+        issues.append("nvcc를 찾을 수 없습니다")
 
-if is_linux():
-    # GCC 버전 확인
-    try:
-        conda_gcc = os.path.join(sys.prefix, 'bin', 'x86_64-conda-linux-gnu-cc')
-        gcc_cmd = conda_gcc if os.path.exists(conda_gcc) else 'gcc'
-        result = subprocess.run([gcc_cmd, '--version'], capture_output=True, text=True, timeout=5)
-        if result.returncode == 0:
-            match = re.search(r'(\d+)\.\d+\.\d+', result.stdout)
-            if match and int(match.group(1)) > 12:
-                issues.append("GCC 버전이 12보다 높음 (CUDA 12.x 호환 문제)")
-    except:
-        pass
-else:
-    # MSVC 확인
-    try:
-        subprocess.run(['cl'], capture_output=True, timeout=2)
-    except FileNotFoundError:
-        issues.append("MSVC 컴파일러를 찾을 수 없습니다")
-    except:
-        pass
+    if nvcc_version and pytorch_cuda_version:
+        nvcc_major = nvcc_version.split('.')[0]
+        pytorch_major = pytorch_cuda_version.split('.')[0]
+        if nvcc_major != pytorch_major:
+            issues.append(f"nvcc({nvcc_version})와 PyTorch CUDA({pytorch_cuda_version}) 버전 불일치")
+
+    if is_linux():
+        # GCC 버전 확인
+        try:
+            conda_gcc = os.path.join(sys.prefix, 'bin', 'x86_64-conda-linux-gnu-cc')
+            gcc_cmd = conda_gcc if os.path.exists(conda_gcc) else 'gcc'
+            result = subprocess.run([gcc_cmd, '--version'], capture_output=True, text=True, timeout=5)
+            if result.returncode == 0:
+                match = re.search(r'(\d+)\.\d+\.\d+', result.stdout)
+                if match and int(match.group(1)) > 12:
+                    issues.append("GCC 버전이 12보다 높음 (CUDA 12.x 호환 문제)")
+        except:
+            pass
+    else:
+        # MSVC 확인
+        try:
+            subprocess.run(['cl'], capture_output=True, timeout=2)
+        except FileNotFoundError:
+            issues.append("MSVC 컴파일러를 찾을 수 없습니다")
+        except:
+            pass
 
 if issues:
     print("\n[경고] 다음 문제가 발견되었습니다:")
@@ -268,8 +280,8 @@ if issues:
     if is_linux():
         print("\n  Linux 추가 해결 방법:")
         print("  - GCC 버전 문제: conda install -c conda-forge gxx_linux-64=12")
-        print("  - nvcc 버전 문제: conda install -c nvidia cuda-nvcc=12.1")
-    print("\n  2. 또는 train.py/test_lighting.py에 이미 환경 설정이 포함되어 있습니다.")
+        print("  - nvcc 버전 문제: PyTorch CUDA 버전과 같은 major.minor의 nvcc를 설치하세요 (custom op를 켤 때만 필요)")
+    print("\n  2. 또는 학습 스크립트/test_lighting.py에 이미 환경 설정이 포함되어 있습니다.")
 else:
     print("\n모든 환경이 정상적으로 설정되었습니다!")
 

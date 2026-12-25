@@ -1,414 +1,208 @@
 """
 검증 파이프라인 (Validation Pipeline)
 
-NFoV 입력 → HDR 파노라마 생성 → 원형어안 HDR 출력
+NFoV HDR 입력 → HDR 파노라마 생성 → 원형어안 HDR 출력
 
 워크플로우:
-1. NFoV 이미지 입력 (초점거리에 따라 vFOV 자동 계산)
-2. Generator로 512x1024 Equirectangular HDR 생성
-3. 전방 180° 영역 크롭 (512x512)
-4. SwinIR로 초해상도 (512x512 → 1024x1024)
-5. Angular Fisheye 변환 (-vta)
-6. Radiance HDR 파일 저장 (evalglare 호환)
+1. NFoV HDR 이미지를 512×1024 ERP에 배치 (초점거리에 따라 vFOV 계산)
+2. GAN Inversion으로 w와 노출 배율 s를 구하고 G(w)·s로 파노라마 생성
+3. 입력 영역은 실측값으로 합성
+4. 전방 180° 영역 크롭 (512x512)
+5. 초해상도 (512x512 → 1024x1024)
+6. Angular Fisheye 변환 (-vta)
+7. Radiance HDR 파일 저장 (evalglare 호환, 179 계수 반영)
+
+절대 휘도: 입력 영역은 입력 HDR의 실측값을 따르고, 입력 밖은 모델 예측입니다.
+입력 HDR이 cd/m²로 보정돼 있지 않으면 출력 전체가 그만큼 틀어집니다.
 
 evalglare 실행은 사용자가 직접 수행합니다.
 
 사용법:
-    python inference/validation_pipeline.py --checkpoint stage2.pkl --input nfov.exr --output fisheye.hdr
+    python inference/validation_pipeline.py --checkpoint stage2.pkl --input nfov.exr --focal_mm 23 --output fisheye.hdr
 """
 
-import os
-import sys
 import argparse
+import copy
+import math
+import sys
+from pathlib import Path
+from typing import Dict, Optional
+
 import numpy as np
 import torch
 import torch.nn.functional as F
-from typing import Optional, Tuple, Dict
-import pickle
-from pathlib import Path
 
 # 프로젝트 루트 추가
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-try:
-    from skylibs.hdrio import imread, imsave
-    from skylibs.envmap import EnvironmentMap, rotation_matrix
-except ImportError:
-    print("Warning: skylibs not found. Some functions may not work.")
-    imread = None
-    imsave = None
-    rotation_matrix = None
+import dnnlib
+import legacy
+from inference.super_resolution import HDRUpscaler, verify_luminance_preservation
+from skylibs import ezexr
+from training.projectors import w_projector
+from training.s2r_adapter import get_s2r_adapter_parameters
+from utils.hdr_utils import focal_to_vfov, nfov_to_erp, read_hdr_cdm2, write_radiance_hdr
 
-from utils.hdr_utils import log_domain_resize
+FISHEYE_VIEW = '-vta -vv 180 -vh 180'
 
 
 class ValidationPipeline:
     """
     HDR 파노라마 검증 파이프라인
 
-    NFoV 입력으로부터 evalglare 호환 원형어안 HDR 파일을 생성합니다.
-
     Args:
         generator: 학습된 Generator 모델
-        sr_model: 초해상도 모델 (None이면 Lanczos 사용)
+        upscaler: HDRUpscaler (None이면 업스케일하지 않음)
         device: 디바이스
     """
 
-    def __init__(self,
-                 generator: torch.nn.Module,
-                 sr_model: Optional[torch.nn.Module] = None,
-                 device: str = 'cuda'):
-        self.device = device
-        self.G = generator.to(device).eval()
-        self.sr_model = sr_model
-
-        if sr_model is not None:
-            self.sr_model = sr_model.to(device).eval()
-
-        # 동결
-        for param in self.G.parameters():
-            param.requires_grad = False
+    def __init__(self, generator: torch.nn.Module, upscaler: Optional[torch.nn.Module] = None, device: str = 'cuda'):
+        self.device = torch.device(device)
+        self.G = generator.to(self.device).eval().requires_grad_(False)
+        self.upscaler = upscaler
+        self._w_stats = None
 
     @classmethod
-    def from_checkpoint(cls,
-                        checkpoint_path: str,
-                        sr_model_path: Optional[str] = None,
-                        device: str = 'cuda') -> 'ValidationPipeline':
+    def from_checkpoint(cls, checkpoint_path: str, sr: str = 'swinir', sr_model_path: Optional[str] = None, device: str = 'cuda') -> 'ValidationPipeline':
         """
         체크포인트에서 파이프라인 생성
 
         Args:
-            checkpoint_path: Generator 체크포인트 경로
-            sr_model_path: SwinIR 모델 경로 (선택)
+            checkpoint_path: Stage 1 또는 Stage 2 스냅샷
+            sr: 'swinir', 'bicubic', 'none'
+            sr_model_path: SwinIR 가중치 경로 (sr='swinir'일 때 필수)
             device: 디바이스
-
-        Returns:
-            pipeline: ValidationPipeline 인스턴스
         """
         print(f'체크포인트 로드 중: {checkpoint_path}')
+        with dnnlib.util.open_url(checkpoint_path) as f:
+            generator = legacy.load_network_pkl(f)['G_ema']
+        return cls(generator, HDRUpscaler(mode=sr, model_path=sr_model_path, device=device), device)
 
-        with open(checkpoint_path, 'rb') as f:
-            data = pickle.load(f)
-
-        # Generator 로드 (G_ema 우선)
-        if 'G_ema' in data:
-            generator = data['G_ema']
-        elif 'G' in data:
-            generator = data['G']
-        else:
-            raise KeyError("Checkpoint must contain 'G_ema' or 'G'")
-
-        # SwinIR 로드 (선택)
-        sr_model = None
-        if sr_model_path is not None:
-            try:
-                from inference.super_resolution import SwinIRUpscaler
-                sr_model = SwinIRUpscaler(
-                    scale=2,
-                    model_path=sr_model_path,
-                    device=device
-                )
-            except Exception as e:
-                print(f"Warning: Failed to load SwinIR: {e}")
-
-        return cls(generator, sr_model, device)
-
-    def generate_panorama(self,
-                          z: Optional[torch.Tensor] = None,
-                          truncation_psi: float = 0.7) -> torch.Tensor:
+    def generate_panorama(self, z: Optional[torch.Tensor] = None, truncation_psi: float = 0.7) -> torch.Tensor:
         """
-        랜덤 또는 지정된 latent로 파노라마 생성
-
-        Args:
-            z: latent 벡터 (None이면 랜덤 생성)
-            truncation_psi: truncation 파라미터
+        랜덤 또는 지정된 latent로 파노라마를 생성합니다. 입력이 없으므로 앵커 기준 상대값입니다.
 
         Returns:
-            panorama: 512x1024 Equirectangular HDR (B, 3, 512, 1024)
+            panorama: Equirectangular HDR (B, 3, H, 2H)
         """
         if z is None:
-            z = torch.randn(1, 512, device=self.device)
-
+            z = torch.randn(1, self.G.z_dim, device=self.device)
         with torch.no_grad():
-            # W space로 매핑
             w = self.G.mapping(z, None, truncation_psi=truncation_psi)
-            # 이미지 합성
-            panorama = self.G.synthesis(w)
+            return self.G.synthesis(w, noise_mode='const')
 
-        return panorama
-
-    def crop_forward_hemisphere(self,
-                                equirect: torch.Tensor) -> torch.Tensor:
+    def estimate_from_nfov(self, image: np.ndarray, vfov: float, azimuth: float = 0.0, elevation: float = 0.0, roll: float = 0.0,
+                           inv_steps: int = 450, tune: str = 'none', tune_steps: int = 100, tta: bool = False,
+                           composite_input: bool = True, lambda_struct: float = 1.0, w_radius: float = 1.0) -> Dict:
         """
-        Equirectangular에서 전방 180° 영역 추출
+        NFoV HDR에서 절대 휘도 파노라마를 추정합니다.
 
         Args:
-            equirect: Equirectangular 이미지 (B, 3, H, W)
-                      W = 360°이므로 전방 180°는 중앙 절반
+            image: (H, W, 3) NFoV HDR (cd/m²)
+            vfov: 수직 화각 (도)
+            azimuth, elevation, roll: 카메라 방향 (라디안)
+            inv_steps: inversion 스텝 수
+            tune: 'none', 'adapter', 'all'. 어댑터가 없는 Generator에서 'adapter'는 'none'이 됩니다.
+            tune_steps: 튜닝 스텝 수
+            tta: True면 Test-Time Adaptation 사용 (새 도메인 전용)
+            composite_input: True면 입력 영역을 실측값으로 덮어씁니다.
+            lambda_struct: 구조 손실(VGG) 가중치. 0이면 VGG를 쓰지 않습니다.
+            w_radius: w와 W 평균의 거리 상한 (w_std 단위)
+
+        Returns:
+            dict(panorama, masked_pano, mask, w, log_s[, uncertainty, scale1, scale2])
+        """
+        pano, mask = nfov_to_erp(image, vfov, azimuth=azimuth, elevation=elevation, roll=roll, erp_h=self.G.img_resolution)
+        target = torch.from_numpy(pano.transpose(2, 0, 1)[None].copy()).to(self.device)
+        mask = torch.from_numpy(mask[None, None].astype(np.float32)).to(self.device)
+        if self._w_stats is None:
+            self._w_stats = w_projector.compute_w_stats(self.G, self.device)
+
+        results = dict(masked_pano=target, mask=mask)
+        if tta:
+            from inference.tta import run_tta
+            tta_result = run_tta(self.G, target, mask, inv_steps=inv_steps, tune_steps=tune_steps, lambda_struct=lambda_struct, w_radius=w_radius, w_stats=self._w_stats, device=self.device)
+            panorama, w, log_s = tta_result['panorama'], tta_result['w'], tta_result['log_s']
+            results.update(uncertainty=tta_result['uncertainty'], scale1=tta_result['scale1'], scale2=tta_result['scale2'])
+        else:
+            inversion = w_projector.project(self.G, target, mask, num_steps=inv_steps, w_stats=self._w_stats, lambda_struct=lambda_struct, w_radius=w_radius, device=self.device)
+            w, log_s = inversion.w, inversion.log_s
+            generator = self.G
+            if tune == 'adapter' and not get_s2r_adapter_parameters(generator):
+                tune = 'none'
+            if tune != 'none':
+                generator = w_projector.tune_generator(copy.deepcopy(self.G), w, log_s, target, mask, mode=tune, num_steps=tune_steps, lambda_struct=lambda_struct, device=self.device)
+            with torch.no_grad():
+                panorama = generator.synthesis(w.repeat([1, self.G.num_ws, 1]), noise_mode='const') * torch.exp(log_s).view(-1, 1, 1, 1)
+
+        if composite_input:
+            panorama = mask * target + (1 - mask) * panorama
+        results.update(panorama=panorama, w=w, log_s=log_s)
+        return results
+
+    def crop_forward_hemisphere(self, equirect: torch.Tensor, azimuth: float = 0.0) -> torch.Tensor:
+        """
+        Equirectangular에서 시선 방위 기준 전방 180° 영역 추출
+
+        Args:
+            equirect: Equirectangular 이미지 (B, 3, H, 2H)
+            azimuth: 시선 방위 (라디안, +오른쪽)
 
         Returns:
             cropped: 전방 반구 이미지 (B, 3, H, H)
         """
-        B, C, H, W = equirect.shape
-
-        # 전방 180° = 중앙 영역 (W/4 ~ W*3/4)
-        # 정확히 H x H 크기로 추출
+        _B, _C, H, W = equirect.shape
+        shift = -int(round(azimuth / (2 * math.pi) * W))
+        rolled = torch.roll(equirect, shifts=shift, dims=3) if shift != 0 else equirect
         start = W // 4
-        end = start + H  # H == W // 2
+        return rolled[..., start:start + H]
 
-        cropped = equirect[..., start:end]
+    def upscale(self, image: torch.Tensor) -> torch.Tensor:
+        """초해상도. upscaler가 없으면 그대로 반환합니다."""
+        return image if self.upscaler is None else self.upscaler(image)
 
-        return cropped
-
-    def upscale(self, image: torch.Tensor, target_size: int = 1024) -> torch.Tensor:
+    def equirect_to_angular_fisheye(self, equirect: torch.Tensor, fov: float = 180.0) -> torch.Tensor:
         """
-        이미지 업스케일
+        전방 반구 크롭을 Angular Fisheye (-vta)로 변환합니다.
+
+        등거리 투영: 화면 반경 r에 대해 정면과의 각도 θ = r × fov/2
 
         Args:
-            image: 입력 이미지 (B, 3, H, W)
-            target_size: 목표 크기
-
-        Returns:
-            upscaled: 업스케일된 이미지 (B, 3, target_size, target_size)
-        """
-        if self.sr_model is not None:
-            with torch.no_grad():
-                upscaled = self.sr_model(image)
-        else:
-            # Lanczos 폴백 (bicubic으로 근사)
-            upscaled = F.interpolate(
-                image,
-                size=(target_size, target_size),
-                mode='bicubic',
-                align_corners=False,
-                antialias=True
-            )
-
-        return upscaled
-
-    def equirect_to_angular_fisheye(self,
-                                    equirect: torch.Tensor,
-                                    fov: float = 180.0) -> torch.Tensor:
-        """
-        Equirectangular를 Angular Fisheye (-vta)로 변환
-
-        Angular Fisheye 프로젝션:
-        - r = θ (각도에 비례하는 반경)
-        - evalglare의 -vta 옵션과 호환
-
-        Args:
-            equirect: Equirectangular 이미지 (B, 3, H, W), H==W 가정
+            equirect: 전방 반구 크롭 (B, 3, H, H). 가로는 방위 ±90°, 세로는 고도 ±90°
             fov: 시야각 (기본값: 180°)
 
         Returns:
-            fisheye: Angular Fisheye 이미지 (B, 3, H, W)
+            fisheye: Angular Fisheye 이미지 (B, 3, H, H), 원 밖은 0
         """
-        B, C, H, W = equirect.shape
-        assert H == W, "Input must be square for fisheye conversion"
+        B, _C, H, W = equirect.shape
+        assert H == W, 'Input must be square for fisheye conversion'
+        device, dtype = equirect.device, equirect.dtype
 
-        device = equirect.device
-        dtype = equirect.dtype
+        half_fov = math.radians(fov) / 2
+        c = (torch.arange(H, device=device, dtype=dtype) + 0.5) / H * 2 - 1
+        y, x = torch.meshgrid(c, c, indexing='ij')   # x: 오른쪽, y: 아래
+        r = torch.sqrt(x ** 2 + y ** 2)
+        theta = r * half_fov
+        s = torch.where(r > 1e-8, torch.sin(theta) / r, torch.full_like(r, half_fov))
+        dx, dy, dz = x * s, y * s, torch.cos(theta)  # 오른쪽, 아래, 정면
+        az, el = torch.atan2(dx, dz), torch.asin(dy.clamp(-1, 1))
+        grid = torch.stack([az / (math.pi / 2), el / (math.pi / 2)], dim=-1).unsqueeze(0).expand(B, -1, -1, -1)
+        out = F.grid_sample(equirect, grid, mode='bilinear', padding_mode='border', align_corners=False)
+        return out * (r <= 1.0).to(dtype)
 
-        # 출력 좌표 그리드 생성 (-1 ~ 1)
-        y, x = torch.meshgrid(
-            torch.linspace(-1, 1, H, device=device, dtype=dtype),
-            torch.linspace(-1, 1, W, device=device, dtype=dtype),
-            indexing='ij'
-        )
+    def to_fisheye(self, panorama: torch.Tensor, azimuth: float = 0.0) -> Dict:
+        """파노라마를 크롭, 초해상도, fisheye 변환합니다."""
+        cropped = self.crop_forward_hemisphere(panorama, azimuth)
+        upscaled = self.upscale(cropped)
+        return dict(cropped=cropped, upscaled=upscaled, fisheye=self.equirect_to_angular_fisheye(upscaled))
 
-        # 극좌표 변환
-        r = torch.sqrt(x**2 + y**2)
-        phi = torch.atan2(y, x)  # 방위각 (-π ~ π)
-
-        # Angular Fisheye: r = θ / (fov/2)
-        # θ = r * (fov/2)
-        fov_rad = fov * np.pi / 180.0
-        theta = r * (fov_rad / 2)  # 천정각 (0 ~ π/2)
-
-        # 유효 영역 마스크 (r <= 1)
-        valid_mask = r <= 1.0
-
-        # Equirectangular 좌표로 변환
-        # Equirect: u = phi / π, v = (π/2 - theta) / (π/2)
-        # 전방 반구만 사용하므로 theta는 0 ~ π/2
-
-        # 정규화된 좌표 (-1 ~ 1)
-        u = phi / np.pi  # -1 ~ 1
-        v = 1.0 - (2.0 * theta / np.pi)  # 1 ~ -1 (위에서 아래로)
-
-        # 샘플링 그리드
-        grid = torch.stack([u, v], dim=-1)  # (H, W, 2)
-        grid = grid.unsqueeze(0).expand(B, -1, -1, -1)  # (B, H, W, 2)
-
-        # grid_sample로 리샘플링
-        fisheye = F.grid_sample(
-            equirect,
-            grid,
-            mode='bilinear',
-            padding_mode='zeros',
-            align_corners=True
-        )
-
-        # 유효 영역 외부는 0으로 설정
-        valid_mask = valid_mask.unsqueeze(0).unsqueeze(0).expand(B, C, -1, -1)
-        fisheye = fisheye * valid_mask.float()
-
-        return fisheye
-
-    def save_radiance_hdr(self,
-                          image: torch.Tensor,
-                          output_path: str,
-                          view_params: Optional[Dict] = None) -> str:
-        """
-        Radiance HDR 형식으로 저장 (evalglare 호환)
-
-        VIEW 헤더에 Angular Fisheye 파라미터를 삽입합니다.
-
-        Args:
-            image: HDR 이미지 (B, 3, H, W) 또는 (3, H, W)
-            output_path: 출력 파일 경로
-            view_params: VIEW 헤더 파라미터 (기본값: -vta -vv 180 -vh 180)
-
-        Returns:
-            output_path: 저장된 파일 경로
-        """
-        # 배치 차원 제거
+    def save_radiance_hdr(self, image: torch.Tensor, output_path: str) -> str:
+        """fisheye 결과를 evalglare용 Radiance HDR로 저장합니다 (cd/m² → W/sr/m², VIEW 헤더 포함)."""
         if image.dim() == 4:
             image = image[0]
-
-        # (C, H, W) -> (H, W, C) numpy 변환
-        image_np = image.cpu().numpy().transpose(1, 2, 0)
-
-        # 음수 방지
-        image_np = np.maximum(image_np, 0.0)
-
-        # FP32로 저장
-        image_np = image_np.astype(np.float32)
-
-        # skylibs로 저장
-        if imsave is not None:
-            imsave(output_path, image_np)
-        else:
-            # 폴백: OpenCV 사용
-            import cv2
-            # OpenCV는 BGR 순서
-            cv2.imwrite(output_path, image_np[:, :, ::-1])
-
-        # VIEW 헤더 삽입 (Radiance .hdr 형식인 경우)
-        if output_path.endswith('.hdr'):
-            self._inject_view_header(output_path, view_params)
-
+        write_radiance_hdr(output_path, image.detach().cpu().numpy().transpose(1, 2, 0), view=FISHEYE_VIEW)
         print(f'HDR 저장 완료: {output_path}')
         return output_path
-
-    def _inject_view_header(self,
-                            hdr_path: str,
-                            view_params: Optional[Dict] = None):
-        """
-        Radiance HDR 파일에 VIEW 헤더 삽입
-
-        evalglare가 인식할 수 있는 형식으로 뷰 정보를 추가합니다.
-
-        Args:
-            hdr_path: HDR 파일 경로
-            view_params: VIEW 파라미터 딕셔너리
-        """
-        if view_params is None:
-            view_params = {
-                'type': 'a',  # Angular fisheye
-                'vv': 180,    # Vertical FOV
-                'vh': 180,    # Horizontal FOV
-            }
-
-        # VIEW 문자열 생성
-        view_str = f"VIEW= -vt{view_params.get('type', 'a')}"
-        view_str += f" -vv {view_params.get('vv', 180)}"
-        view_str += f" -vh {view_params.get('vh', 180)}"
-
-        try:
-            # 기존 파일 읽기
-            with open(hdr_path, 'rb') as f:
-                content = f.read()
-
-            # 헤더 끝 찾기 (빈 줄)
-            header_end = content.find(b'\n\n')
-            if header_end == -1:
-                header_end = content.find(b'\n\x0a')
-
-            if header_end != -1:
-                # VIEW 헤더 삽입
-                header = content[:header_end]
-                body = content[header_end:]
-
-                # VIEW가 이미 있는지 확인
-                if b'VIEW=' not in header:
-                    new_header = header + f'\n{view_str}'.encode('ascii')
-                    new_content = new_header + body
-
-                    with open(hdr_path, 'wb') as f:
-                        f.write(new_content)
-
-        except Exception as e:
-            print(f"Warning: Failed to inject VIEW header: {e}")
-
-    def preprocess_lfov_input(self,
-                              image_path: str,
-                              vfov: float,
-                              azimuth: float = 0.0,
-                              elevation: float = 0.0) -> Tuple[torch.Tensor, torch.Tensor]:
-        """
-        NFoV HDR 이미지를 ERP 마스크드 입력으로 변환
-
-        NFoV HDR 이미지를 512×1024 Equirectangular에
-        embed하여 Generator 입력(GAN Inversion 등)으로 사용할 수 있는 형태로 변환한다.
-
-        Args:
-            image_path: NFoV HDR 이미지 경로 (.exr, .hdr)
-            vfov: 수직 화각 (도)
-            azimuth: 카메라 방위각 (rad)
-            elevation: 카메라 고도각 (rad)
-
-        Returns:
-            masked_pano: (1, 3, 512, 1024) 마스크된 ERP 텐서
-            mask: (1, 1, 512, 1024) 유효 영역 바이너리 마스크
-        """
-        import cv2
-
-        # 1. HDR 이미지 로드
-        image = imread(image_path).astype(np.float32)
-        image = np.maximum(image, 0.0)  # 음수 방지
-
-        # 2. 256×192로 다운스케일 (4:3) — log-domain 리사이즈로 피크 휘도 보존
-        image_resized = log_domain_resize(image, 192, 256)
-
-        # 3. 빈 ERP 생성 + 카메라 방향 설정
-        env = EnvironmentMap(512, 'latlong')
-        dcm = rotation_matrix(azimuth=azimuth, elevation=elevation, roll=0)
-
-        # 4. crop을 ERP에 embed → (512, 1024, 3)
-        #    Fov2MaskedPano(mode="normal"): 빈 ERP 좌표에 crop 픽셀 매핑
-        masked_pano = env.Fov2MaskedPano(
-            image_resized, vfov=vfov, rotation_matrix=dcm,
-            ar=4. / 3., resolution=(256, 192),
-            projection="perspective", mode="normal"
-        )
-
-        # 5. binary mask 획득 — mode="mask"는 (512, 1024) mask만 반환
-        mask = env.Fov2MaskedPano(
-            image_resized, vfov=vfov, rotation_matrix=dcm,
-            ar=4. / 3., resolution=(256, 192),
-            projection="perspective", mode="mask"
-        )
-
-        # 6. 텐서 변환 (HWC → CHW → batch)
-        masked_pano_t = torch.from_numpy(
-            masked_pano.transpose(2, 0, 1).copy()
-        ).unsqueeze(0).float().to(self.device)
-        mask_t = torch.from_numpy(
-            mask[np.newaxis, np.newaxis].copy()
-        ).float().to(self.device)
-
-        return masked_pano_t, mask_t
 
     def run(self,
             z: Optional[torch.Tensor] = None,
@@ -416,202 +210,122 @@ class ValidationPipeline:
             vfov: float = 55.1,
             azimuth: float = 0.0,
             elevation: float = 0.0,
+            roll: float = 0.0,
             output_path: str = 'output_fisheye.hdr',
             truncation_psi: float = 0.7,
-            save_intermediate: bool = False) -> Dict:
+            inv_steps: int = 450,
+            tune: str = 'none',
+            tune_steps: int = 100,
+            tta: bool = False,
+            save_intermediate: bool = False,
+            lambda_struct: float = 1.0,
+            w_radius: float = 1.0) -> Dict:
         """
         전체 파이프라인 실행
 
         Args:
-            z: latent 벡터 (None이면 랜덤)
-            input_path: NFoV HDR 입력 이미지 경로 (지정 시 LFOV 전처리 수행)
+            z: latent 벡터 (input_path가 없을 때만 사용)
+            input_path: NFoV HDR 입력 경로. 없으면 랜덤 생성 (상대값)
             vfov: 수직 화각 (도)
-            azimuth: 카메라 방위각 (rad)
-            elevation: 카메라 고도각 (rad)
+            azimuth, elevation, roll: 카메라 방향 (라디안)
             output_path: 출력 파일 경로
-            truncation_psi: truncation 파라미터
-            save_intermediate: 중간 결과 저장 여부
+            truncation_psi: 랜덤 생성의 truncation
+            inv_steps, tune, tune_steps, tta, lambda_struct, w_radius: estimate_from_nfov 참고
+            save_intermediate: 중간 결과를 EXR로 저장
 
         Returns:
-            results: {
-                'fisheye': 최종 fisheye 이미지 텐서,
-                'panorama': Equirectangular 파노라마,
-                'cropped': 크롭된 전방 반구,
-                'upscaled': 업스케일된 이미지,
-                'output_path': 저장된 파일 경로,
-                'masked_pano': (입력 지정 시) 마스크된 ERP,
-                'mask': (입력 지정 시) 유효 영역 마스크
-            }
+            results: fisheye, panorama, cropped, upscaled, output_path, sr_check 등
         """
-        results = {}
-
-        # Step 0: LFOV 입력 → GAN Inversion → 파노라마 생성
         if input_path is not None:
-            print('Step 0: NFoV HDR 입력 전처리 중...')
-            masked_pano, mask = self.preprocess_lfov_input(
-                input_path, vfov=vfov, azimuth=azimuth, elevation=elevation
-            )
-            results['masked_pano'] = masked_pano
-            results['mask'] = mask
-
-            # GAN Inversion: masked_pano에서 bbox 영역을 보존하는 최적 w 탐색
-            print('Step 0.5: GAN Inversion (초점 마스킹 HDR 역전환) 중...')
-            from training.projectors import w_projector
-
-            # mask에서 bbox 추출
-            mask_np = mask.squeeze().cpu().numpy()  # (512, 1024)
-            mask_rows = np.any(mask_np > 0, axis=1)
-            mask_cols = np.any(mask_np > 0, axis=0)
-            row_min = int(np.argmax(mask_rows))
-            row_max = int(len(mask_rows) - np.argmax(mask_rows[::-1]))
-            col_min = int(np.argmax(mask_cols))
-            col_max = int(len(mask_cols) - np.argmax(mask_cols[::-1]))
-            bbox = [row_min, row_max, col_min, col_max]
-
-            # HDR 입력 텐서 (cd/m² 스케일)
-            target_hdr = masked_pano.squeeze(0)  # (3, 512, 1024)
-
-            import copy
-            G_copy = copy.deepcopy(self.G).eval().to(self.device)
-            w_opt = w_projector.project(
-                G_copy, bbox, target_hdr,
-                device=self.device,
-                w_avg_samples=600,
-                num_steps=450,
-                w_name='lfov_inversion',
-            )
-            del G_copy
-
-            # 최적 w로 파노라마 생성
-            print('Step 1: 파노라마 생성 중 (GAN Inversion 결과)...')
-            with torch.no_grad():
-                panorama = self.G.synthesis(w_opt.to(self.device), noise_mode='const', force_fp32=True)
-                panorama = torch.clamp(panorama, min=0.0)  # Softplus HDR
-            results['panorama'] = panorama
-
+            print('Step 1: NFoV HDR 입력에서 파노라마 추정 중...')
+            results = self.estimate_from_nfov(read_hdr_cdm2(input_path), vfov, azimuth, elevation, roll, inv_steps=inv_steps, tune=tune, tune_steps=tune_steps, tta=tta, lambda_struct=lambda_struct, w_radius=w_radius)
         else:
-            # 입력 없으면 랜덤 생성
-            print('Step 1: 파노라마 생성 중...')
-            panorama = self.generate_panorama(z, truncation_psi)
-            results['panorama'] = panorama
+            print('Step 1: 파노라마 생성 중 (입력 없음, 상대값)...')
+            results = dict(panorama=self.generate_panorama(z, truncation_psi))
 
-        # Step 2: 전방 180° 크롭
-        print('Step 2: 전방 반구 크롭 중...')
-        cropped = self.crop_forward_hemisphere(panorama)
-        results['cropped'] = cropped
+        print('Step 2: 크롭, 초해상도, Angular Fisheye 변환 중...')
+        results.update(self.to_fisheye(results['panorama'], azimuth))
+        results['sr_check'] = verify_luminance_preservation(results['cropped'], results['upscaled'])
+        if not results['sr_check']['preserved']:
+            print(f"Warning: 초해상도에서 휘도가 보존되지 않았습니다: {results['sr_check']}")
 
-        # Step 3: 초해상도
-        print('Step 3: 초해상도 처리 중...')
-        upscaled = self.upscale(cropped, target_size=1024)
-        results['upscaled'] = upscaled
+        print('Step 3: HDR 파일 저장 중...')
+        results['output_path'] = self.save_radiance_hdr(results['fisheye'], output_path)
 
-        # Step 4: Angular Fisheye 변환
-        print('Step 4: Angular Fisheye 변환 중...')
-        fisheye = self.equirect_to_angular_fisheye(upscaled)
-        results['fisheye'] = fisheye
-
-        # Step 5: HDR 저장
-        print('Step 5: HDR 파일 저장 중...')
-        saved_path = self.save_radiance_hdr(fisheye, output_path)
-        results['output_path'] = saved_path
-
-        # 중간 결과 저장 (선택)
         if save_intermediate:
-            base_path = Path(output_path).stem
-            output_dir = Path(output_path).parent
-
-            # 파노라마
-            self.save_radiance_hdr(
-                panorama,
-                str(output_dir / f'{base_path}_panorama.hdr')
-            )
-            # 크롭
-            self.save_radiance_hdr(
-                cropped,
-                str(output_dir / f'{base_path}_cropped.hdr')
-            )
-            # 업스케일
-            self.save_radiance_hdr(
-                upscaled,
-                str(output_dir / f'{base_path}_upscaled.hdr')
-            )
+            base = Path(output_path)
+            for key in ('panorama', 'cropped', 'upscaled'):
+                image = results[key][0].permute(1, 2, 0).cpu().numpy().astype(np.float32)
+                ezexr.imwrite(str(base.with_name(f'{base.stem}_{key}.exr')), image, pixeltype='FLOAT')
 
         print('\n파이프라인 완료!')
-        print(f'출력 파일: {saved_path}')
+        print(f"출력 파일: {results['output_path']}")
         print('\n다음 단계:')
-        print(f'  evalglare -vta {saved_path}')
-
+        print(f"  evalglare {FISHEYE_VIEW} {results['output_path']}")
         return results
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description='HDR 파노라마 → 원형어안 HDR 변환 파이프라인'
-    )
+    parser = argparse.ArgumentParser(description='NFoV HDR → 원형어안 HDR 변환 파이프라인')
 
-    parser.add_argument('--checkpoint', type=str, required=True,
-                        help='Generator 체크포인트 경로')
-    parser.add_argument('--output', type=str, default='output_fisheye.hdr',
-                        help='출력 HDR 파일 경로')
-    parser.add_argument('--sr_model', type=str, default=None,
-                        help='SwinIR 모델 경로 (선택)')
-    parser.add_argument('--truncation', type=float, default=0.7,
-                        help='Truncation psi (기본값: 0.7)')
-    parser.add_argument('--seed', type=int, default=None,
-                        help='랜덤 시드')
-    parser.add_argument('--save_intermediate', action='store_true',
-                        help='중간 결과 저장')
-    parser.add_argument('--device', type=str, default='cuda',
-                        help='디바이스 (기본값: cuda)')
+    parser.add_argument('--checkpoint', type=str, required=True, help='Stage 2 스냅샷 경로')
+    parser.add_argument('--output', type=str, default='output_fisheye.hdr', help='출력 HDR 파일 경로')
+    parser.add_argument('--sr', type=str, default='swinir', choices=['swinir', 'bicubic', 'none'], help='초해상도 방식 (기본값: swinir)')
+    parser.add_argument('--sr_model', type=str, default=None, help='SwinIR 가중치 경로 (--sr swinir일 때 필수)')
+    parser.add_argument('--truncation', type=float, default=0.7, help='랜덤 생성의 truncation psi (기본값: 0.7)')
+    parser.add_argument('--seed', type=int, default=None, help='랜덤 시드')
+    parser.add_argument('--save_intermediate', action='store_true', help='중간 결과를 EXR로 저장')
+    parser.add_argument('--device', type=str, default='cuda' if torch.cuda.is_available() else 'cpu', help='디바이스')
 
-    # LFOV 입력 전처리 옵션
-    parser.add_argument('--input', type=str, default=None,
-                        help='NFoV HDR 입력 이미지 경로 (.exr, .hdr)')
-    parser.add_argument('--focal_mm', type=float, default=None,
-                        help='렌즈 초점거리 (mm, 풀프레임 환산). 미지정 시 대화형 입력')
-    parser.add_argument('--vfov', type=float, default=None,
-                        help='수직 화각 (도). 직접 지정 시 --focal_mm보다 우선')
-    parser.add_argument('--az', type=float, default=0.0,
-                        help='카메라 방위각 azimuth (rad)')
-    parser.add_argument('--el', type=float, default=0.0,
-                        help='카메라 고도각 elevation (rad)')
+    # NFoV 입력
+    parser.add_argument('--input', type=str, default=None, help='NFoV HDR 입력 이미지 경로 (.exr, .hdr)')
+    parser.add_argument('--focal_mm', type=float, default=None, help='렌즈 초점거리 (mm, 풀프레임 환산). 미지정 시 대화형 입력')
+    parser.add_argument('--vfov', type=float, default=None, help='수직 화각 (도). 직접 지정 시 --focal_mm보다 우선')
+    parser.add_argument('--az', type=float, default=0.0, help='카메라 방위각 (도, +오른쪽)')
+    parser.add_argument('--el', type=float, default=0.0, help='카메라 고도각 (도, +위)')
+    parser.add_argument('--roll', type=float, default=0.0, help='카메라 롤 (도, +시계 방향)')
+    parser.add_argument('--inv_steps', type=int, default=450, help='Inversion 스텝 수 (기본값: 450)')
+    parser.add_argument('--w_radius', type=float, default=1.0, help='w와 W 평균의 거리 상한, w_std 단위 (기본값: 1.0)')
+    parser.add_argument('--tune', type=str, default='none', choices=['none', 'adapter', 'all'], help='입력에 맞춘 Generator 튜닝 (기본값: none)')
+    parser.add_argument('--tune_steps', type=int, default=100, help='튜닝 스텝 수 (기본값: 100)')
+    parser.add_argument('--tta', action='store_true', help='Test-Time Adaptation 사용 (새 도메인 전용)')
 
     args = parser.parse_args()
 
     # vFOV 결정: --vfov 직접 지정 > --focal_mm > 대화형 입력
-    from utils.hdr_utils import focal_to_vfov
-    if args.vfov is not None:
-        vfov = args.vfov
-    elif args.focal_mm is not None:
-        vfov = focal_to_vfov(args.focal_mm)
-        print(f'[FOV] {args.focal_mm}mm → vFOV={vfov:.1f}°')
-    else:
-        focal_input = input('렌즈 초점거리 입력 (mm, 풀프레임 환산, 기본값 23): ').strip()
-        focal_mm = float(focal_input) if focal_input else 23.0
-        vfov = focal_to_vfov(focal_mm)
-        print(f'[FOV] {focal_mm}mm → vFOV={vfov:.1f}°')
+    vfov = 55.1
+    if args.input is not None:
+        if args.vfov is not None:
+            vfov = args.vfov
+        else:
+            focal_mm = args.focal_mm
+            if focal_mm is None:
+                focal_input = input('렌즈 초점거리 입력 (mm, 풀프레임 환산, 기본값 23): ').strip()
+                focal_mm = float(focal_input) if focal_input else 23.0
+            vfov = focal_to_vfov(focal_mm)
+            print(f'[FOV] {focal_mm}mm → vFOV={vfov:.1f}°')
 
     # 시드 설정
     if args.seed is not None:
         torch.manual_seed(args.seed)
         np.random.seed(args.seed)
+        torch.backends.cudnn.deterministic = True
 
-    # 파이프라인 생성
-    pipeline = ValidationPipeline.from_checkpoint(
-        args.checkpoint,
-        sr_model_path=args.sr_model,
-        device=args.device
-    )
-
-    # 실행
-    results = pipeline.run(
+    pipeline = ValidationPipeline.from_checkpoint(args.checkpoint, sr=args.sr, sr_model_path=args.sr_model, device=args.device)
+    pipeline.run(
         input_path=args.input,
         vfov=vfov,
-        azimuth=args.az,
-        elevation=args.el,
+        azimuth=math.radians(args.az),
+        elevation=math.radians(args.el),
+        roll=math.radians(args.roll),
         output_path=args.output,
         truncation_psi=args.truncation,
-        save_intermediate=args.save_intermediate
+        inv_steps=args.inv_steps,
+        w_radius=args.w_radius,
+        tune=args.tune,
+        tune_steps=args.tune_steps,
+        tta=args.tta,
+        save_intermediate=args.save_intermediate,
     )
 
 

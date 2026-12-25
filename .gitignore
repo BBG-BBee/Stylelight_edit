@@ -6,3 +6,6 @@ __pycache__/
 
 # mkdocs 빌드 결과물
 site/
+
+# 선별 재개용 중간 파일
+data_splits/selection/*.partial.jsonl

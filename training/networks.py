@@ -358,49 +358,6 @@ class ToRGBLayer(torch.nn.Module):
         x = bias_act.bias_act(x, self.bias.to(x.dtype), clamp=self.conv_clamp)
         return x
 
-
-@persistence.persistent_class
-class ToRGBLayerHDR(torch.nn.Module):
-    """
-    물리적 HDR 출력을 위한 ToRGB 레이어
-
-    Softplus 활성화 함수를 사용하여 물리적 휘도(cd/m²)의
-    비음수성(Non-negativity)과 무한한 동적 범위를 지원합니다.
-
-    출력 범위: [0, ∞) - 물리적 휘도 스케일
-    """
-    def __init__(self, in_channels, out_channels, w_dim, kernel_size=1,
-                 conv_clamp=None, channels_last=False,
-                 activation='softplus',  # 'softplus', 'linear', 'relu'
-                 softplus_beta=1.0):     # Softplus의 beta 파라미터
-        super().__init__()
-        self.conv_clamp = conv_clamp
-        self.activation = activation
-        self.softplus_beta = softplus_beta
-        self.affine = FullyConnectedLayer(w_dim, in_channels, bias_init=1)
-        memory_format = torch.channels_last if channels_last else torch.contiguous_format
-        self.weight = torch.nn.Parameter(torch.randn([out_channels, in_channels, kernel_size, kernel_size]).to(memory_format=memory_format))
-        self.bias = torch.nn.Parameter(torch.zeros([out_channels]))
-        self.weight_gain = 1 / np.sqrt(in_channels * (kernel_size ** 2))
-
-    def forward(self, x, w, fused_modconv=True):
-        styles = self.affine(w) * self.weight_gain
-        x = modulated_conv2d(x=x, weight=self.weight, styles=styles, demodulate=False, fused_modconv=fused_modconv)
-
-        # Bias 추가 (클램핑 없이)
-        x = x + self.bias.to(x.dtype).reshape(1, -1, 1, 1)
-
-        # 활성화 함수 적용
-        if self.activation == 'softplus':
-            # Softplus: y = (1/beta) * ln(1 + exp(beta * x))
-            # 출력: [0, ∞) - 물리적 휘도에 적합
-            x = torch.nn.functional.softplus(x, beta=self.softplus_beta)
-        elif self.activation == 'relu':
-            # ReLU: 음수 제거
-            x = torch.nn.functional.relu(x)
-        # 'linear': 활성화 없음 (기존 방식과 호환)
-
-        return x
 #----------------------------------------------------------------------------
 
 @persistence.persistent_class
@@ -420,8 +377,6 @@ class SynthesisBlock(torch.nn.Module):
         conv_clamp          = None,         # 컨볼루션 레이어 출력을 +-X로 클램프, None = 클램핑 비활성화.
         use_fp16            = False,        # 이 블록에 FP16 사용?
         fp16_channels_last  = False,        # FP16과 함께 channels-last 메모리 포맷 사용?
-        hdr_mode            = False,        # HDR 물리 모드: Softplus 활성화 사용
-        hdr_activation      = 'softplus',   # HDR 모드 활성화 함수: 'softplus', 'relu', 'linear'
         **layer_kwargs,                     # SynthesisLayer에 전달할 인자.
     ):
         assert architecture in ['orig', 'skip', 'resnet']
@@ -434,7 +389,6 @@ class SynthesisBlock(torch.nn.Module):
         self.architecture = architecture
         self.use_fp16 = use_fp16
         self.channels_last = (use_fp16 and fp16_channels_last)
-        self.hdr_mode = hdr_mode
         self.register_buffer('resample_filter', upfirdn2d.setup_filter(resample_filter))
         self.num_conv = 0
         self.num_torgb = 0
@@ -457,14 +411,8 @@ class SynthesisBlock(torch.nn.Module):
         self.num_conv += 1
 
         if is_last or architecture == 'skip':
-            # HDR 모드: Softplus 활성화 사용 (물리적 휘도 출력)
-            if hdr_mode and is_last:
-                self.torgb = ToRGBLayerHDR(out_channels, img_channels, w_dim=w_dim,
-                    conv_clamp=None, channels_last=self.channels_last,
-                    activation=hdr_activation)
-            else:
-                self.torgb = ToRGBLayer(out_channels, img_channels, w_dim=w_dim,
-                    conv_clamp=conv_clamp, channels_last=self.channels_last)
+            self.torgb = ToRGBLayer(out_channels, img_channels, w_dim=w_dim,
+                conv_clamp=conv_clamp, channels_last=self.channels_last)
             self.num_torgb += 1
 
         if in_channels != 0 and architecture == 'resnet':
@@ -530,10 +478,14 @@ class SynthesisNetwork(torch.nn.Module):
         channel_base    = 32768,    # 전체 채널 수 승수.
         channel_max     = 512,      # 어떤 레이어에서의 최대 채널 수.
         num_fp16_res    = 0,        # 가장 높은 N개의 해상도에 FP16 사용.
+        hdr_mode        = False,    # HDR 물리 모드: 모든 해상도의 합산이 끝난 뒤 Softplus를 한 번 적용해 출력을 비음수로 만든다.
+        output_scale    = 1.0,      # HDR 모드의 출력 배율. 초기 출력을 학습 데이터의 휘도 규모에 맞춘다.
         **block_kwargs,             # SynthesisBlock에 전달할 인자.
     ):
         assert img_resolution >= 4 and img_resolution & (img_resolution - 1) == 0
         super().__init__()
+        self.hdr_mode = hdr_mode
+        self.output_scale = output_scale
         self.w_dim = w_dim
         self.img_resolution = img_resolution
         self.img_resolution_log2 = int(np.log2(img_resolution))
@@ -568,6 +520,8 @@ class SynthesisNetwork(torch.nn.Module):
         for res, cur_ws in zip(self.block_resolutions, block_ws):
             block = getattr(self, f'b{res}')
             x, img = block(x, img, cur_ws, **block_kwargs)
+        if self.hdr_mode:
+            img = self.output_scale * torch.nn.functional.softplus(img)
         return img
 
 #----------------------------------------------------------------------------
@@ -708,26 +662,19 @@ class MinibatchStdLayer(torch.nn.Module):
 
     def forward(self, x):
         N, C, H, W = x.shape
-        with misc.suppress_tracer_warnings(): # as_tensor 결과는 상수로 등록됨
-            G = torch.min(torch.as_tensor(self.group_size), torch.as_tensor(N)) if self.group_size is not None else N
+        G = min(self.group_size, N) if self.group_size is not None else N
+        if N % G != 0:
+            G = N # 배치가 그룹 크기로 나누어떨어지지 않으면 전체를 한 그룹으로 본다.
         F = self.num_channels
         c = C // F
-        n = N//G
-        # print: 8 1 tensor(8) 1 512 32
-        # print('self.group_size,self.num_channels,G,F,c,N:',self.group_size, self.num_channels, G,F,c,N)
         y = x.reshape(G, -1, F, c, H, W)    # [GnFcHW] 미니배치 N을 G 크기의 n개 그룹으로 나누고, 채널 C를 c 크기의 F개 그룹으로 나눕니다.
         y = y - y.mean(dim=0)               # [GnFcHW] 그룹에 대해 평균을 뺍니다.
         y = y.square().mean(dim=0)          # [nFcHW]  그룹에 대해 분산을 계산합니다.
         y = (y + 1e-8).sqrt()               # [nFcHW]  그룹에 대해 표준편차를 계산합니다.
         y = y.mean(dim=[2,3,4])             # [nF]     채널과 픽셀에 대해 평균을 냅니다.
 
-        #y = y.reshape(-1, F, 1, 1)          # [nF11]   누락된 차원을 추가합니다.
-        #y = y.repeat(G, 1, H, W)            # [NFHW]   그룹과 픽셀에 대해 복제합니다.
-
-        y = y.reshape(n,1, F, 1, 1)
-        y = y.expand(n,G,F, 1, 1).reshape(-1,F,1,1)
-        y = y.repeat(1, 1, H, W)
-
+        y = y.reshape(-1, F, 1, 1)          # [nF11]   누락된 차원을 추가합니다.
+        y = y.repeat(G, 1, H, W)            # [NFHW]   그룹과 픽셀에 대해 복제합니다.
         x = torch.cat([x, y], dim=1)        # [NCHW]   입력에 새로운 채널로 추가합니다.
         return x
 
@@ -800,7 +747,7 @@ class Discriminator(torch.nn.Module):
     Discriminator: 입력된 이미지가 진짜인지 생성된 가짜인지 판별하는 전체 판별자 네트워크입니다.
     ResNet 구조를 기반으로 이미지를 점진적으로 다운샘플링하며 특징을 추출하고, 
     MinibatchStdLayer를 통해 배치의 다양성을 확인하여 모드 붕괴를 방지합니다.
-    StyleLight에서는 LDR용(D)과 HDR용(D_) 두 개의 판별자가 사용됩니다.
+    입력은 training.tonemapping.hdr_to_log_domain으로 변환된 HDR 이미지입니다.
     """
     def __init__(self,
         c_dim,                          # 조건부 레이블(C) 차원.

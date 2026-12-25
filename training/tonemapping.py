@@ -1,15 +1,8 @@
-# import torch
+import math
+
 import numpy as np
-# import OpenEXR
-# import Imath
-# import cv2
-# from scipy import interpolate
-# import vtk
-# from vtk.util import numpy_support
-# import imageio
-# imageio.plugins.freeimage.download()
-import os
-import glob
+import torch
+
 
 class TonemapHDR(object):
     """
@@ -44,25 +37,40 @@ class TonemapHDR(object):
         return tonemapped_img_clip.astype('float32'), alpha, tonemapped_img
 
 
+#----------------------------------------------------------------------------
+# 학습과 평가에서 HDR(cd/m²)을 다른 도메인으로 옮길 때 쓰는 변환.
+# 입력은 모두 (B, 3, H, W) 텐서이다.
 
-tonemap = TonemapHDR(gamma=2.4, percentile=50, max_mapping=0.5)
+D_DOMAIN_REF = 1e4  # 판별자 도메인에서 +1에 대응하는 휘도 (cd/m²)
 
 
-import PIL.Image
-from skylibs.hdrio import imread, imsave
+def hdr_to_log_domain(hdr):
+    """판별자 입력 도메인 T(L). 0 → -1, 1e4 cd/m² → 1, 1e5 cd/m² → 약 1.5."""
+    return torch.log1p(hdr.clamp(min=0)) / math.log1p(D_DOMAIN_REF) * 2 - 1
 
 
-image_paths =  glob.glob('/home/deep/projects/mini-stylegan2/laval/test/*exr')
-to_path = 'out_test4'
-for img_path in image_paths:
-    # read img
-    img_ = imread(img_path)
-    img, alpha, img_hdr = tonemap(img_)
-    print('alpha:', alpha, img.max(), img_.max(),img_hdr.max()**(1/2.4)-1)
-    # print('alpha:', alpha, img.max(), img_.max(),img_hdr.max())
+def exposure_normalize(hdr, valid=None, key=0.18, eps=0.01, reference=None):
+    """
+    이미지별 로그 평균 휘도를 key로 맞춘다. 배율은 detach되어 gradient에 영향이 없다.
 
-    file_name = 'out_test4/'+img_path.split('/')[-1]
-    print('file_name:',file_name)
-    # imsave(file_name, np.clip(img_hdr**(1/2.4)-1,0,100))
-    imsave(file_name, np.clip(img_hdr-1,0,100))
+    reference를 주면 그 이미지로 구한 배율을 쓴다. 두 이미지를 같은 배율로 비교할 때 사용한다.
+    """
+    source = hdr if reference is None else reference
+    lum = 0.2126 * source[:, 0:1] + 0.7152 * source[:, 1:2] + 0.0722 * source[:, 2:3]
+    log_lum = torch.log(lum.clamp(min=0) + eps)
+    if valid is None:
+        log_mean = log_lum.mean(dim=[1, 2, 3], keepdim=True)
+    else:
+        log_mean = (log_lum * valid).sum(dim=[1, 2, 3], keepdim=True) / valid.sum(dim=[1, 2, 3], keepdim=True).clamp(min=1)
+    return hdr * (key / torch.exp(log_mean)).detach()
 
+
+def tonemap_ldr(hdr, valid=None, gamma=2.2, reference=None):
+    """이미지별 노출을 정규화한 뒤 x/(1+x), 감마로 압축해 [0, 1] 범위로 만든다."""
+    x = exposure_normalize(hdr.clamp(min=0), valid=valid, reference=reference)
+    return (x / (1 + x)).clamp(min=1e-6) ** (1.0 / gamma)
+
+
+def hdr_to_uint8(hdr, valid=None):
+    """스냅샷과 FID용 8비트 변환. real과 fake에 같은 곡선을 적용한다."""
+    return (tonemap_ldr(hdr, valid=valid) * 255).round().clamp(0, 255).to(torch.uint8)

@@ -2,7 +2,10 @@ import abc
 import os
 import pickle
 from argparse import Namespace
-import wandb
+try:
+    import wandb
+except ImportError:
+    wandb = None
 import os.path
 from PTI_utils.localitly_regulizer import Space_Regulizer
 import torch

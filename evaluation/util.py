@@ -70,7 +70,7 @@ class PanoramaHandler(object):
 
     @staticmethod
     def rgb_to_intenisty(rgbs):
-        intensity = 0.2126 * rgbs[..., 0] + 0.7152 * rgbs[..., 1] + 0.0722 * rgbs[..., 0]
+        intensity = 0.2126 * rgbs[..., 0] + 0.7152 * rgbs[..., 1] + 0.0722 * rgbs[..., 2]
         return intensity
 
     @staticmethod

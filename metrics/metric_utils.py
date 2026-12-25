@@ -15,6 +15,7 @@ import uuid
 import numpy as np
 import torch
 import dnnlib
+from training import tonemapping
 
 #----------------------------------------------------------------------------
 
@@ -229,15 +230,8 @@ def compute_feature_stats_for_dataset(opts, detector_url, detector_kwargs, rel_l
     for images, _labels in torch.utils.data.DataLoader(dataset=dataset, sampler=item_subset, batch_size=batch_size, **data_loader_kwargs):
         if images.shape[1] == 1:
             images = images.repeat([1, 3, 1, 1])
-        elif images.shape[1] == 6:
-            images = images[:,:3,:,:]
-            images = (images * 127.5 + 128).clamp(0, 255).to(torch.uint8)
-        elif images.shape[1] == 3:
-            pass
-        else:
-            print('incorrect channels')
-            assert False
-
+        if images.dtype != torch.uint8:
+            images = tonemapping.hdr_to_uint8(images) # HDR 데이터셋: 생성 이미지와 같은 곡선을 적용한다.
 
         # print('### image size:', images.size())
         features = detector(images.to(opts.device), **detector_kwargs)
@@ -266,8 +260,7 @@ def compute_feature_stats_for_generator(opts, detector_url, detector_kwargs, rel
     # Image generation func.
     def run_generator(z, c):
         img = G(z=z, c=c, **opts.G_kwargs)
-        img = (img * 127.5 + 128).clamp(0, 255).to(torch.uint8)        ###################
-        return img
+        return tonemapping.hdr_to_uint8(img)
 
     # JIT.
     if jit:

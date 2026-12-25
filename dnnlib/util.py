@@ -29,7 +29,6 @@ import urllib
 import urllib.request
 import uuid
 
-from distutils.util import strtobool
 from typing import Any, List, Tuple, Union
 
 
@@ -153,11 +152,12 @@ def format_time(seconds: Union[int, float]) -> str:
 def ask_yes_no(question: str) -> bool:
     """Ask the user the question until the user inputs a valid answer."""
     while True:
-        try:
-            print("{0} [y/n]".format(question))
-            return strtobool(input().lower())
-        except ValueError:
-            pass
+        print("{0} [y/n]".format(question))
+        answer = input().lower()
+        if answer in ("y", "yes", "t", "true", "on", "1"):
+            return True
+        if answer in ("n", "no", "f", "false", "off", "0"):
+            return False
 
 
 def tuple_product(t: Tuple) -> Any:

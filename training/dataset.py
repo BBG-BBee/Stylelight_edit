@@ -7,6 +7,8 @@
 # license agreement from NVIDIA CORPORATION is strictly prohibited.
 
 import os
+import csv
+import warnings
 import numpy as np
 import zipfile
 import PIL.Image
@@ -20,10 +22,9 @@ try:
 except ImportError:
     pyspng = None
 
-from skylibs.envmap import EnvironmentMap
-# from . import tonemapping #import TonemapHDR
+from skylibs.envmap import EnvironmentMap, rotation_matrix
 from training.tonemapping import TonemapHDR
-from utils.hdr_utils import log_domain_resize
+from utils.hdr_utils import log_domain_resize, read_hdr_cdm2
 #----------------------------------------------------------------------------
 
 class Dataset(torch.utils.data.Dataset):
@@ -273,156 +274,124 @@ class ImageFolderDataset(Dataset):
 #----------------------------------------------------------------------------
 
 
+def presence_mask(image_hdr, erode=2):
+    """
+    바닥 결손(값 0)을 제외한 유효 픽셀 마스크 (H, W) float32.
+
+    Laval은 파노라마 아래쪽 픽셀의 약 12%가 값 0입니다. 경계의 보간 영향을 피하려고 침식합니다.
+    """
+    lum = 0.2126 * image_hdr[..., 0] + 0.7152 * image_hdr[..., 1] + 0.0722 * image_hdr[..., 2]
+    mask = (lum > 1e-6).astype(np.uint8)
+    if erode > 0:
+        mask = cv2.erode(mask, np.ones((3, 3), np.uint8), iterations=erode)
+    return mask.astype(np.float32)
+
+
 class HDRPhysicalDataset(Dataset):
     """
     물리적 휘도(cd/m²)를 보존하는 FP32 데이터 로더
 
-    DTAM 학습을 위해 톤매핑 없이 선형 HDR 데이터를 직접 로드합니다.
-    Stage 1: 구조 학습 (S2R-HDR)
-    Stage 2: 물리 보정 (Laval Photometric)
+    톤매핑 없이 선형 HDR 데이터를 직접 로드합니다. 디렉토리만 지원합니다.
+    크기가 다르면 log_domain_resize로 맞춥니다. 대용량 학습 데이터는 미리 전처리해 두어야 합니다.
     """
     def __init__(self,
-        path,                   # 데이터셋 경로 (디렉토리 또는 zip)
-        resolution      = None, # 목표 해상도
+        path,                   # 데이터셋 디렉토리
+        resolution      = None, # 목표 해상도 (target_height와 같아야 함)
         target_height   = 512,  # 목표 높이 (512x1024 Equirectangular)
         target_width    = 1024, # 목표 너비
-        use_tilt_augment = False, # True: 카메라 기울기 augmentation (Stage 1 전용)
+        use_tilt_augment = False, # True: 카메라 기울기 augmentation
+        tilt_prob       = 0.5,  # 기울기를 적용할 확률. 나머지는 보간 없이 두어 하이라이트를 보존한다.
+        split_json      = None, # 분할 JSON 경로 ({"train": [파일명, ...], ...})
+        split           = None, # 사용할 분할 이름
         **super_kwargs,
     ):
+        if not os.path.isdir(path):
+            raise IOError('Path must point to a directory')
         self._path = path
-        self._zipfile = None
+        self._init_augment(target_height, target_width, use_tilt_augment, tilt_prob)
+
+        self._image_fnames = sorted(
+            os.path.relpath(os.path.join(root, fname), start=path)
+            for root, _dirs, files in os.walk(path) for fname in files
+            if os.path.splitext(fname)[1].lower() in ['.exr', '.hdr']
+        )
+        if split_json is not None:
+            with open(split_json, 'rt') as f:
+                names = set(json.load(f)[split])
+            self._image_fnames = [fname for fname in self._image_fnames if os.path.basename(fname) in names]
+        self._image_fnames = self._filter_fnames(self._image_fnames)
+        if len(self._image_fnames) == 0:
+            raise IOError('No HDR image files (.exr, .hdr) found in the specified path')
+        if resolution is not None and resolution != target_height:
+            raise IOError('Image files do not match the specified resolution')
+
+        name = os.path.splitext(os.path.basename(os.path.normpath(path)))[0]
+        raw_shape = [len(self._image_fnames), 3, target_height, target_width]
+        super().__init__(name=name, raw_shape=raw_shape, **super_kwargs)
+
+    def _init_augment(self, target_height, target_width, use_tilt_augment, tilt_prob):
         self.target_height = target_height
         self.target_width = target_width
         self.use_tilt_augment = use_tilt_augment
+        self.tilt_prob = tilt_prob
+        self._rng_pid = None
+        self._rng_state = None
 
-        if os.path.isdir(self._path):
-            self._type = 'dir'
-            self._all_fnames = {os.path.relpath(os.path.join(root, fname), start=self._path)
-                               for root, _dirs, files in os.walk(self._path) for fname in files}
-        elif self._file_ext(self._path) == '.zip':
-            self._type = 'zip'
-            self._all_fnames = set(self._get_zipfile().namelist())
-        else:
-            raise IOError('Path must point to a directory or zip')
+    def _filter_fnames(self, fnames):
+        return fnames
 
-        # HDR 파일만 필터링 (.exr, .hdr)
-        self._image_fnames = sorted(
-            fname for fname in self._all_fnames
-            if self._file_ext(fname) in ['.exr', '.hdr']
-        )
-        if len(self._image_fnames) == 0:
-            raise IOError('No HDR image files (.exr, .hdr) found in the specified path')
+    def _rng(self):
+        # DataLoader 워커마다 다른 스트림을 쓰도록 프로세스별로 초기화한다.
+        if self._rng_pid != os.getpid():
+            self._rng_pid = os.getpid()
+            self._rng_state = np.random.default_rng(torch.initial_seed() % 2**32)
+        return self._rng_state
 
-        name = os.path.splitext(os.path.basename(self._path))[0]
-        raw_shape = [len(self._image_fnames)] + list(self._load_raw_image(0).shape)
-
-        if resolution is not None and (raw_shape[2] != resolution and raw_shape[3] != resolution):
-            raise IOError('Image files do not match the specified resolution')
-
-        super().__init__(name=name, raw_shape=raw_shape, **super_kwargs)
-
-    @staticmethod
-    def _file_ext(fname):
-        return os.path.splitext(fname)[1].lower()
-
-    def _get_zipfile(self):
-        assert self._type == 'zip'
-        if self._zipfile is None:
-            self._zipfile = zipfile.ZipFile(self._path)
-        return self._zipfile
-
-    def _open_file(self, fname):
-        if self._type == 'dir':
-            return open(os.path.join(self._path, fname), 'rb')
-        if self._type == 'zip':
-            return self._get_zipfile().open(fname, 'r')
-        return None
-
-    def close(self):
-        try:
-            if self._zipfile is not None:
-                self._zipfile.close()
-        finally:
-            self._zipfile = None
-
-    def __getstate__(self):
-        return dict(super().__getstate__(), _zipfile=None)
+    def _read_image(self, relpath):
+        """(H, W, 3) FP32 선형 RGB를 읽습니다 (cd/m²). 음수는 리사이즈 전에 제거합니다."""
+        image_hdr = read_hdr_cdm2(os.path.join(self._path, relpath))
+        if image_hdr.shape[0] != self.target_height or image_hdr.shape[1] != self.target_width:
+            image_hdr = log_domain_resize(image_hdr, self.target_height, self.target_width).astype(np.float32)
+        return image_hdr
 
     def _load_raw_image(self, raw_idx):
         """
         물리적 휘도를 보존하는 HDR 이미지 로드
 
         Returns:
-            image: (C, H, W) 형태의 FP32 텐서, 3채널 선형 HDR (cd/m² 스케일)
+            image: (C, H, W) 형태의 FP32 배열, 3채널 선형 HDR (cd/m² 스케일)
         """
-        fname = self._image_fnames[raw_idx]
-        file_path = os.path.join(self._path, fname)
-
-        # EnvironmentMap으로 HDR 로드 (선형 휘도 유지)
-        e = EnvironmentMap(file_path, 'latlong')
-        image_hdr = e.data.astype(np.float32)  # FP32 강제
-
-        # 해상도 조정 (로그 도메인 리사이즈)
-        if image_hdr.shape[0] != self.target_height or image_hdr.shape[1] != self.target_width:
-            image_hdr = self._resize_hdr(image_hdr, self.target_height, self.target_width)
-
-        # 카메라 기울기 증강 (Stage 1 전용)
+        image_hdr = self._read_image(self._image_fnames[raw_idx])
         if self.use_tilt_augment:
             image_hdr = self._apply_tilt_augment(image_hdr)
-
-        # 음수 값 방지 (물리적 휘도는 0 이상)
-        image_hdr = np.maximum(image_hdr, 0.0)
-
-        # HWC => CHW
-        image = image_hdr.transpose(2, 0, 1)
-
-        return image.astype(np.float32)
-
-    def _resize_hdr(self, image, target_h, target_w):
-        """
-        HDR 이미지를 로그 도메인에서 리사이즈 (기하평균 기반)
-
-        로그 공간의 산술평균 = 선형 공간의 기하평균으로,
-        피크 휘도를 보존하고 Lanczos 링잉 아티팩트를 방지한다.
-        """
-        return log_domain_resize(image, target_h, target_w)
+        return image_hdr.transpose(2, 0, 1)
 
     def _apply_tilt_augment(self, image_hdr):
         """
         카메라 기울기 augmentation (ERP 회전)
 
-        skylibs EnvironmentMap.rotate()로 ERP를 실제 회전하여
-        다양한 촬영 각도를 시뮬레이션한다. Stage 1(구조 학습) 전용.
+        손으로 찍은 입력의 흔들림에 대응하기 위한 증강이다. tilt_prob 확률로 임의 방위에서
+        회전을 적용한다.
 
         범위:
-            azimuth:   ±π      (수평 회전 — ERP wrap-around, 정보 손실 없음)
-            elevation: ±π/12   (±15° pitch — 실제 촬영 시 최대한 수평으로 촬영)
-            roll:      ±π/24   (±7.5° roll — 보수적 범위)
+            elevation: ±π/12   (±15° pitch)
+            roll:      ±π/24   (±7.5° roll)
         """
-        from skylibs.envmap import rotation_matrix
+        rng = self._rng()
+        if rng.random() >= self.tilt_prob:
+            return image_hdr
 
-        az = np.random.uniform(-np.pi, np.pi)
-        el = np.random.uniform(-np.pi / 12, np.pi / 12)
-        ro = np.random.uniform(-np.pi / 24, np.pi / 24)
-        dcm = rotation_matrix(azimuth=az, elevation=el, roll=ro)
+        image_hdr = np.roll(image_hdr, int(rng.integers(image_hdr.shape[1])), axis=1)
+        el = rng.uniform(-np.pi / 12, np.pi / 12)
+        ro = rng.uniform(-np.pi / 24, np.pi / 24)
+        dcm = rotation_matrix(azimuth=0, elevation=el, roll=ro)
 
         env = EnvironmentMap(image_hdr, 'latlong')
         env.rotate("DCM", dcm)
-        return env.data.astype(np.float32)
+        return np.maximum(env.data, 0.0).astype(np.float32)
 
     def _load_raw_labels(self):
-        fname = 'dataset.json'
-        if fname not in self._all_fnames:
-            return None
-        with self._open_file(fname) as f:
-            labels = json.load(f)['labels']
-        if labels is None:
-            return None
-        labels = dict(labels)
-        labels = [labels[fname.replace('\\', '/')] for fname in self._image_fnames]
-        labels = np.array(labels)
-        labels = labels.astype({1: np.int64, 2: np.float32}[labels.ndim])
-        return labels
+        return None
 
     def get_luminance(self, image):
         """
@@ -437,18 +406,166 @@ class HDRPhysicalDataset(Dataset):
         Returns:
             luminance: (1, H, W) 또는 (B, 1, H, W) 형태의 휘도 맵
         """
-        if isinstance(image, np.ndarray):
-            if image.ndim == 3:
-                return 0.2126 * image[0:1] + 0.7152 * image[1:2] + 0.0722 * image[2:3]
-            else:
-                return 0.2126 * image[:, 0:1] + 0.7152 * image[:, 1:2] + 0.0722 * image[:, 2:3]
-        else:  # torch.Tensor
-            if image.ndim == 3:
-                return 0.2126 * image[0:1] + 0.7152 * image[1:2] + 0.0722 * image[2:3]
-            else:
-                return 0.2126 * image[:, 0:1] + 0.7152 * image[:, 1:2] + 0.0722 * image[:, 2:3]
+        if image.ndim == 3:
+            return 0.2126 * image[0:1] + 0.7152 * image[1:2] + 0.0722 * image[2:3]
+        return 0.2126 * image[:, 0:1] + 0.7152 * image[:, 1:2] + 0.0722 * image[:, 2:3]
 
 
 #----------------------------------------------------------------------------
 
 
+class HDRMixedDataset(HDRPhysicalDataset):
+    """
+    Stage 1 혼합 데이터셋 (data_preprocessing/prepare_stage1.py ingest 결과)
+
+    manifest.csv의 소스별로 목표 비중에 맞춰 뽑을 수 있도록 표본 가중치를 제공합니다.
+    게인은 Laval 앵커 기준 스케일 정합용입니다. pseudo-HDR은 소스당 상수, 실사는 이미지별 값입니다.
+    실사 HDR만 yaw 가상 항목(xflip과 합쳐 yaw(12)×flip(2))과 노출 증강을 받습니다.
+    """
+    DEFAULT_SHARES = dict(structured3d=0.33, realsee=0.60, real=0.07)
+    REAL_SOURCE = 'real'
+
+    def __init__(self,
+        path,                           # ingest 출력 디렉토리
+        manifest        = 'manifest.csv',
+        shares          = None,         # 소스별 목표 비중
+        real_yaw_bins   = 12,           # 실사 HDR의 yaw 가상 항목 수
+        exposure_prob   = 0.5,          # 실사 HDR 노출 증강 확률
+        exposure_range  = (0.5, 2.0),   # 실사 HDR 노출 증강 범위 (log-uniform)
+        resolution      = None,
+        target_height   = 512,
+        target_width    = 1024,
+        use_tilt_augment = True,
+        tilt_prob       = 0.5,
+        **super_kwargs,
+    ):
+        if not os.path.isdir(path):
+            raise IOError('Path must point to a directory')
+        manifest_path = os.path.join(path, manifest)
+        if not os.path.isfile(manifest_path):
+            raise IOError(f'manifest not found: {manifest_path}. Run data_preprocessing/prepare_stage1.py ingest first.')
+        if resolution is not None and resolution != target_height:
+            raise IOError('Image files do not match the specified resolution')
+
+        self._path = path
+        self._init_augment(target_height, target_width, use_tilt_augment, tilt_prob)
+        self.real_yaw_bins = real_yaw_bins
+        self.exposure_prob = exposure_prob
+        self.exposure_range = exposure_range
+
+        shares = dict(self.DEFAULT_SHARES if shares is None else shares)
+        self._entries = [] # (relpath, source, gain, yaw_bin)
+        with open(manifest_path, 'rt', newline='') as f:
+            for row in csv.DictReader(f):
+                source = row['source']
+                if source not in shares:
+                    raise IOError(f'manifest에 알 수 없는 소스가 있습니다: {source}')
+                bins = real_yaw_bins if source == self.REAL_SOURCE else 1
+                self._entries += [(row['relpath'], source, float(row['gain']), yaw_bin) for yaw_bin in range(bins)]
+        if len(self._entries) == 0:
+            raise IOError('manifest가 비어 있습니다')
+
+        present = {entry[1] for entry in self._entries}
+        missing = set(shares) - present
+        if missing:
+            warnings.warn(f'소스가 없어 비중을 재정규화합니다: {sorted(missing)}')
+        total = sum(shares[source] for source in present)
+        self._shares = {source: shares[source] / total for source in present}
+
+        name = os.path.splitext(os.path.basename(os.path.normpath(path)))[0]
+        raw_shape = [len(self._entries), 3, target_height, target_width]
+        Dataset.__init__(self, name=name, raw_shape=raw_shape, **super_kwargs)
+
+    def _load_raw_image(self, raw_idx):
+        relpath, source, gain, yaw_bin = self._entries[raw_idx]
+        image_hdr = self._read_image(relpath) * gain
+        if source == self.REAL_SOURCE:
+            image_hdr = np.roll(image_hdr, yaw_bin * image_hdr.shape[1] // self.real_yaw_bins, axis=1)
+            rng = self._rng()
+            if rng.random() < self.exposure_prob:
+                lo, hi = self.exposure_range
+                image_hdr = image_hdr * float(np.exp(rng.uniform(np.log(lo), np.log(hi))))
+        if self.use_tilt_augment:
+            image_hdr = self._apply_tilt_augment(image_hdr)
+        return image_hdr.astype(np.float32).transpose(2, 0, 1)
+
+    def get_sample_weights(self):
+        """self[i]마다의 표본 가중치. 소스별 합이 목표 비중이 되도록 정합니다."""
+        sources = np.array([self._entries[i][1] for i in self._raw_idx])
+        weights = np.zeros(len(sources), dtype=np.float64)
+        for source, share in self._shares.items():
+            selected = sources == source
+            if selected.any():
+                weights[selected] = share / selected.sum()
+        return weights
+
+    def sampling_report(self, num_draws=100000):
+        """모의 추출로 확인한 소스별 비중과 항목 수를 문자열로 반환합니다."""
+        weights = self.get_sample_weights()
+        draws = np.random.default_rng(0).choice(weights.size, size=num_draws, p=weights / weights.sum())
+        sources = np.array([self._entries[i][1] for i in self._raw_idx])
+        return ', '.join(f'{source} {(sources[draws] == source).mean():.3f} ({(sources == source).sum()} items)' for source in sorted(self._shares))
+
+
+#----------------------------------------------------------------------------
+
+
+class InversionPairDataset(HDRPhysicalDataset):
+    """
+    Stage 2 학습용 데이터셋: 이미지와 사전 계산한 Inversion 결과(pairs.npz)를 짝지어 공급합니다.
+
+    __getitem__은 (img_d, label, dict(w, log_s, img, valid, valid_d))를 반환합니다.
+    - img, valid: L_phys용. yaw_px만 적용하고 틸트와 반전은 적용하지 않습니다.
+    - img_d, valid_d: 판별자용. xflip과 틸트를 적용합니다. Stage 1 G가 기울어진 장면도 생성하므로
+      판별자가 기울기로 가짜를 구분하지 못하게 하기 위함입니다.
+    - valid는 바닥 결손을 제외하고 2픽셀 침식한 마스크입니다.
+    """
+    def __init__(self,
+        path,
+        pairs,                  # precompute_inversion.py 결과 (pairs.npz)
+        split_json  = None,
+        split       = 'train',
+        drop_worst  = 0.0,      # L_phys가 큰 쌍을 이 비율만큼 제외
+        tilt_prob   = 0.5,
+        exposure_align = True,  # False면 log_s를 0으로 공급 (G가 절대 휘도를 직접 출력)
+        **super_kwargs,
+    ):
+        data = np.load(pairs)
+        self._pair_index = {str(name): i for i, name in enumerate(data['names'])}
+        self._pair_w = data['w'].astype(np.float32)
+        self._pair_log_s = data['log_s'].astype(np.float32) if exposure_align else np.zeros(len(data['names']), dtype=np.float32)
+        self._pair_phys = data['phys'].astype(np.float32)
+        self._pair_yaw = data['yaw_px'].astype(np.int64)
+        self._drop_worst = drop_worst
+        super().__init__(path, split_json=split_json, split=split, use_tilt_augment=(tilt_prob > 0), tilt_prob=tilt_prob, **super_kwargs)
+
+    def _filter_fnames(self, fnames):
+        fnames = [fname for fname in fnames if os.path.basename(fname) in self._pair_index]
+        if self._drop_worst > 0 and len(fnames) > 0:
+            phys = np.array([self._pair_phys[self._pair_index[os.path.basename(fname)]] for fname in fnames])
+            keep = phys <= np.quantile(phys, 1 - self._drop_worst)
+            fnames = [fname for fname, flag in zip(fnames, keep) if flag]
+        return fnames
+
+    def __getitem__(self, idx):
+        fname = self._image_fnames[self._raw_idx[idx]]
+        k = self._pair_index[os.path.basename(fname)]
+
+        img = self._read_image(fname)
+        if self._pair_yaw[k] != 0:
+            img = np.roll(img, int(self._pair_yaw[k]), axis=1)
+        valid = presence_mask(img)
+
+        stack = np.concatenate([img, presence_mask(img, erode=0)[..., None]], axis=2)
+        if self._xflip[idx]:
+            stack = stack[:, ::-1].copy()
+        if self.use_tilt_augment:
+            stack = self._apply_tilt_augment(stack)
+        img_d = stack[..., :3].transpose(2, 0, 1).copy()
+        valid_d = (stack[..., 3:] >= 0.999).astype(np.float32).transpose(2, 0, 1)
+
+        pair = dict(w=self._pair_w[k].copy(), log_s=self._pair_log_s[k].copy(), img=img.transpose(2, 0, 1).copy(), valid=valid[None], valid_d=valid_d)
+        return img_d, self.get_label(idx), pair
+
+
+#----------------------------------------------------------------------------

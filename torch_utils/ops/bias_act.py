@@ -42,12 +42,16 @@ def _init():
     global _inited, _plugin
     if not _inited:
         _inited = True
-        sources = ['bias_act.cpp', 'bias_act.cu']
-        sources = [os.path.join(os.path.dirname(__file__), s) for s in sources]
-        try:
-            _plugin = custom_ops.get_plugin('bias_act_plugin', sources=sources, extra_cuda_cflags=['--use_fast_math'])
-        except:
-            warnings.warn('Failed to build CUDA kernels for bias_act. Falling back to slow reference implementation. Details:\n\n' + traceback.format_exc())
+        if custom_ops.enabled():
+            sources = ['bias_act.cpp', 'bias_act.cu']
+            sources = [os.path.join(os.path.dirname(__file__), s) for s in sources]
+            try:
+                _plugin = custom_ops.get_plugin('bias_act_plugin', sources=sources, extra_cuda_cflags=['--use_fast_math'])
+                # 자가 시험: 빌드는 됐지만 현재 GPU용 코드가 없으면 여기서 실패한다.
+                _plugin.bias_act(torch.zeros([1, 1], device='cuda'), _null_tensor, _null_tensor, _null_tensor, _null_tensor, 0, 1, activation_funcs['relu'].cuda_idx, 0.0, 1.0, -1.0)
+            except:
+                _plugin = None
+                warnings.warn('Failed to build CUDA kernels for bias_act. Falling back to slow reference implementation. Details:\n\n' + traceback.format_exc())
     return _plugin is not None
 
 #----------------------------------------------------------------------------

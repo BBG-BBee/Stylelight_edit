@@ -13,17 +13,10 @@ import torch.nn.functional as F
 from torch_utils import training_stats
 from torch_utils import misc
 from torch_utils.ops import conv2d_gradfix
-from PIL import Image
-import math
-from typing import Optional
 
-# DTAM 및 PU21 임포트 (Stage 2에서 사용)
-try:
-    from training.dtam import DTAM, rgb_to_luminance
-    from training.pu21 import PU21Encoder
-except ImportError:
-    DTAM = None
-    PU21Encoder = None
+from training.dtam import DTAM, rgb_to_luminance
+from training.pu21 import PU21Encoder, PU21_NORM
+from training.tonemapping import hdr_to_log_domain, tonemap_ldr
 
 
 #----------------------------------------------------------------------------
@@ -34,278 +27,91 @@ class PhysicalLoss(nn.Module):
     """
     물리적 정합성 손실 함수
 
-    DTAM 가중치와 PU21 인코딩을 결합하여
-    DGP 계산에 중요한 휘도 영역을 정확하게 학습합니다.
+    L_phys = Σ_valid sinθ · W_DTAM(Y_gt) · |PU21(Y_pred) - PU21(Y_gt)| / Σ_valid sinθ
 
-    L_phys = || W_DTAM ⊙ (PU21(Y_pred) - PU21(Y_gt)) ||_1
+    sinθ는 ERP 픽셀의 입체각 가중치이고, PU21 값은 PU21(100 cd/m²)로 나누어 GAN 손실과 규모를 맞춘다.
+    입력은 전체 ERP 파노라마여야 한다.
 
     Args:
         T_onset: DTAM 학습 시작 임계값 (cd/m²)
         T_peak: DTAM 최대 가중치 도달점 (cd/m²)
         alpha: DTAM 가중치 증폭 계수
         gamma: DTAM 곡률
-        pu21_mode: PU21 인코딩 모드 ('simple', 'full')
     """
 
     def __init__(self,
                  T_onset: float = 300.0,
                  T_peak: float = 1000.0,
                  alpha: float = 9.0,
-                 gamma: float = 2.0,
-                 pu21_mode: str = 'simple'):
+                 gamma: float = 2.0):
         super().__init__()
-
-        if DTAM is None or PU21Encoder is None:
-            raise ImportError("DTAM and PU21Encoder are required for PhysicalLoss")
-
         self.dtam = DTAM(T_onset=T_onset, T_peak=T_peak, alpha=alpha, gamma=gamma)
-        self.pu21 = PU21Encoder(mode=pu21_mode)
+        self.pu21 = PU21Encoder(extrapolate=True)
 
-    def forward(self,
-                pred_rgb: torch.Tensor,
-                gt_rgb: torch.Tensor,
-                return_components: bool = False) -> torch.Tensor:
+    def forward(self, pred_rgb, gt_rgb, valid=None, per_image=False):
         """
-        물리적 손실 계산
-
         Args:
-            pred_rgb: 예측 RGB HDR 이미지 (B, 3, H, W), 물리적 휘도 스케일
-            gt_rgb: 정답 RGB HDR 이미지 (B, 3, H, W), 물리적 휘도 스케일
-            return_components: True면 구성 요소별 손실 반환
+            pred_rgb: 예측 RGB HDR (B, 3, H, W), cd/m²
+            gt_rgb: 정답 RGB HDR (B, 3, H, W), cd/m²
+            valid: (B, 1, H, W) 유효 픽셀 마스크. None이면 전체를 쓴다.
+            per_image: True면 이미지별 손실 (B,)을 반환한다.
 
         Returns:
-            loss: 물리적 손실 스칼라
-            (선택) components: {'total', 'background', 'transition', 'glare'}
+            loss: 스칼라 또는 (B,)
         """
-        # RGB -> 휘도 변환
-        pred_luminance = rgb_to_luminance(pred_rgb)
-        gt_luminance = rgb_to_luminance(gt_rgb)
+        pred_lum = rgb_to_luminance(pred_rgb)
+        gt_lum = rgb_to_luminance(gt_rgb)
+        weight = self.dtam(gt_lum)
+        diff = torch.abs(self.pu21(pred_lum) - self.pu21(gt_lum)) / PU21_NORM
 
-        # PU21 인코딩
-        pred_pu = self.pu21(pred_luminance)
-        gt_pu = self.pu21(gt_luminance)
-
-        # DTAM 가중치
-        weight = self.dtam(gt_luminance)
-
-        # 가중치 적용 L1 손실
-        diff = torch.abs(pred_pu - gt_pu)
-        weighted_diff = weight * diff
-        loss = weighted_diff.mean()
-
-        if return_components:
-            # 구간별 손실 분석
-            bg_mask, trans_mask, glare_mask = self.dtam.get_zone_masks(gt_luminance)
-
-            components = {
-                'total': loss,
-                'background': diff[bg_mask].mean() if bg_mask.any() else torch.tensor(0.0),
-                'transition': diff[trans_mask].mean() if trans_mask.any() else torch.tensor(0.0),
-                'glare': diff[glare_mask].mean() if glare_mask.any() else torch.tensor(0.0)
-            }
-            return loss, components
-
-        return loss
+        H = pred_rgb.shape[2]
+        sin_theta = torch.sin((torch.arange(H, device=pred_rgb.device, dtype=pred_rgb.dtype) + 0.5) / H * np.pi).view(1, 1, H, 1)
+        area = sin_theta.expand_as(gt_lum) if valid is None else sin_theta * valid
+        loss = (area * weight * diff).sum(dim=[1, 2, 3]) / area.sum(dim=[1, 2, 3]).clamp(min=1e-8)
+        return loss if per_image else loss.mean()
 
 
 class ConsistencyLoss(nn.Module):
     """
-    구조적 일관성 손실 (Structural Consistency Loss)
+    구조적 일관성 손실: L_consist = LPIPS(tm(G_stage1(w)), tm(G_stage2(w)))
 
-    Stage 2 학습 시 Stage 1 모델과의 구조적 차이를 최소화합니다.
-    S2R-Adapter를 통한 물리 보정이 구조적 지식을 파괴하는 것을 방지합니다.
-
-    L_Consist = LPIPS(ToneMap(G_Stage1(z)), ToneMap(G_Stage2(z)))
+    tm은 이미지별 노출을 정규화한 뒤 압축하므로 전역 휘도 스케일 변화에는 벌점을 주지 않고
+    장면 구조의 변화만 측정한다. VRAM을 아끼기 위해 낮은 해상도에서 비교한다.
 
     Args:
-        stage1_generator: Stage 1 Generator (참조용, forward에서는 사용하지 않음)
-        use_lpips: LPIPS 사용 여부 (True면 필수, 미설치 시 오류)
-        use_tonemap: 톤맵 사용 여부
-        tonemap_method: 톤맵 방식 ('gamma', 'reinhard')
         lpips_net: LPIPS 네트워크 타입 ('alex', 'vgg', 'squeeze')
-        tonemap_gamma: 톤맵 감마값
+        size: 비교 해상도 (H, W)
     """
 
-    def __init__(self,
-                 stage1_generator: Optional[nn.Module] = None,
-                 use_lpips: bool = True,
-                 use_tonemap: bool = True,
-                 tonemap_method: str = 'reinhard',
-                 lpips_net: str = 'alex',
-                 tonemap_gamma: float = 2.4):
+    def __init__(self, lpips_net: str = 'alex', size=(256, 512)):
         super().__init__()
+        import lpips
+        self.size = size
+        self.lpips = lpips.LPIPS(net=lpips_net, verbose=False).eval().requires_grad_(False)
 
-        self.stage1_generator = stage1_generator
-        self.use_lpips = use_lpips
-        self.use_tonemap = use_tonemap
-        self.tonemap_method = tonemap_method
-        self.tonemap_gamma = tonemap_gamma
-
-        # LPIPS 손실
-        if use_lpips:
-            try:
-                import lpips
-                self.lpips = lpips.LPIPS(net=lpips_net)
-                self.lpips.eval()
-                for param in self.lpips.parameters():
-                    param.requires_grad = False
-            except ImportError:
-                raise ImportError(
-                    "LPIPS is required for ConsistencyLoss but not installed. "
-                    "Install with: pip install lpips"
-                )
-        else:
-            self.lpips = None
-
-    def tonemap(self, hdr_image: torch.Tensor) -> torch.Tensor:
-        """
-        HDR 이미지를 LDR로 톤매핑 (LPIPS 비교용)
-
-        Args:
-            hdr_image: HDR 이미지 (B, C, H, W)
-
-        Returns:
-            tonemapped: [-1, 1] 범위의 톤매핑된 이미지
-        """
-        # 음수 방지
-        hdr_image = torch.clamp(hdr_image, min=1e-6)
-
-        if self.tonemap_method == 'reinhard':
-            # Reinhard 톤매핑: L / (1 + L)
-            tonemapped = hdr_image / (1 + hdr_image)
-            # [0, 1] -> [-1, 1]
-            return tonemapped * 2 - 1
-        else:
-            # 감마 톤매핑 (기본)
-            # percentile 기반 정규화
-            flat = hdr_image.view(hdr_image.shape[0], -1)
-            percentile_95 = torch.quantile(flat, 0.95, dim=1, keepdim=True)
-            percentile_95 = percentile_95.view(-1, 1, 1, 1).clamp(min=1.0)
-
-            normalized = hdr_image / percentile_95
-            tonemapped = torch.pow(normalized.clamp(0, 1), 1.0 / self.tonemap_gamma)
-
-            # [-1, 1] 범위로 변환 (LPIPS 입력 형식)
-            return tonemapped * 2 - 1
-
-    def forward(self,
-                stage1_output: torch.Tensor,
-                stage2_output: torch.Tensor) -> torch.Tensor:
-        """
-        구조적 일관성 손실 계산
-
-        Args:
-            stage1_output: Stage 1 Generator 출력 (동결됨)
-            stage2_output: Stage 2 Generator 출력 (학습 중)
-
-        Returns:
-            loss: LPIPS 또는 L1 손실
-        """
-        # 톤매핑 적용 (use_tonemap이 True인 경우)
-        if self.use_tonemap:
-            stage1_tm = self.tonemap(stage1_output)
-            stage2_tm = self.tonemap(stage2_output)
-        else:
-            # 톤매핑 없이 직접 비교 ([-1, 1] 범위로 클램핑)
-            stage1_tm = torch.clamp(stage1_output, -1, 1)
-            stage2_tm = torch.clamp(stage2_output, -1, 1)
-
-        if self.lpips is not None:
-            # LPIPS 손실
-            # LPIPS는 (B, C, H, W) 형태의 [-1, 1] 범위 입력 기대
-            loss = self.lpips(stage1_tm, stage2_tm)
-            return loss.mean()
-        else:
-            # use_lpips=False인 경우 L1 손실
-            return F.l1_loss(stage1_tm, stage2_tm)
-
-    def to(self, device):
-        """디바이스 이동 시 LPIPS도 함께 이동"""
-        super().to(device)
-        if self.lpips is not None:
-            self.lpips = self.lpips.to(device)
-        return self
-
-
-class CombinedPhysicalLoss(nn.Module):
-    """
-    Stage 2 학습을 위한 통합 물리적 손실 함수
-
-    L_Total = L_Phys + λ_Consist * L_Consist + L_GAN
-
-    이 클래스는 L_Phys와 L_Consist만 담당합니다.
-    L_GAN은 StyleGAN2Loss에서 처리됩니다.
-
-    Args:
-        physical_loss: PhysicalLoss 객체
-        consistency_loss: ConsistencyLoss 객체
-        lambda_consist: 일관성 손실 가중치 (기본값: 0.5)
-        phys_weight: 물리적 손실 가중치 (기본값: 1.0)
-    """
-
-    def __init__(self,
-                 physical_loss: PhysicalLoss,
-                 consistency_loss: ConsistencyLoss,
-                 lambda_consist: float = 0.5,
-                 phys_weight: float = 1.0):
-        super().__init__()
-
-        self.physical_loss = physical_loss
-        self.consistency_loss = consistency_loss
-        self.phys_weight = phys_weight
-        self.consist_weight = lambda_consist
-
-    def forward(self,
-                pred_rgb: torch.Tensor,
-                gt_rgb: torch.Tensor,
-                stage1_output: Optional[torch.Tensor] = None,
-                stage2_output: Optional[torch.Tensor] = None) -> dict:
-        """
-        통합 손실 계산
-
-        Args:
-            pred_rgb: 예측 HDR 이미지
-            gt_rgb: 정답 HDR 이미지
-            stage1_output: Stage 1 출력 (일관성 손실용)
-            stage2_output: Stage 2 출력 (일관성 손실용)
-
-        Returns:
-            losses: {'total', 'physical', 'consistency'} 딕셔너리
-        """
-        # 물리적 손실
-        L_phys = self.physical_loss(pred_rgb, gt_rgb)
-
-        # 일관성 손실 (Stage 1/2 출력이 제공된 경우에만)
-        L_consist = torch.tensor(0.0, device=pred_rgb.device)
-        if stage1_output is not None and stage2_output is not None:
-            L_consist = self.consistency_loss(stage1_output, stage2_output)
-
-        # 총 손실
-        L_total = self.phys_weight * L_phys + self.consist_weight * L_consist
-
-        return {
-            'total': L_total,
-            'physical': L_phys,
-            'consistency': L_consist
-        }
+    def forward(self, stage1_output, stage2_output):
+        ref = F.interpolate(stage1_output, size=self.size, mode='area')
+        cur = F.interpolate(stage2_output, size=self.size, mode='area')
+        return self.lpips(tonemap_ldr(ref) * 2 - 1, tonemap_ldr(cur) * 2 - 1).mean()
 
 
 #----------------------------------------------------------------------------
+
 class Loss:
-    def accumulate_gradients(self, phase, real_img, real_c, gen_z, gen_c, sync, gain): # to be overridden by subclass
+    def accumulate_gradients(self, phase, real_img, real_c, gen_z, gen_c, sync, gain, pair=None): # to be overridden by subclass
         raise NotImplementedError()
 
 #----------------------------------------------------------------------------
 
 class StyleGAN2Loss(Loss):
-    # def __init__(self, device, G_ldr2hdr, G_mapping, G_synthesis, D, D_, augment_pipe=None, style_mixing_prob=0.9, r1_gamma=10, pl_batch_shrink=2, pl_decay=0.01, pl_weight=2):
-    def __init__(self, device, G_mapping, G_synthesis, D, D_, augment_pipe=None, style_mixing_prob=0.9, r1_gamma=10, pl_batch_shrink=2, pl_decay=0.01, pl_weight=2):
+    """Stage 1 손실: GAN + R1 + PL. 판별자와 PL은 hdr_to_log_domain 도메인에서 계산한다."""
+
+    def __init__(self, device, G_mapping, G_synthesis, D, augment_pipe=None, style_mixing_prob=0.9, r1_gamma=10, pl_batch_shrink=2, pl_decay=0.01, pl_weight=2):
         super().__init__()
         self.device = device
         self.G_mapping = G_mapping
         self.G_synthesis = G_synthesis
         self.D = D
-        self.D_ = D_
         self.augment_pipe = augment_pipe
         self.style_mixing_prob = style_mixing_prob
         self.r1_gamma = r1_gamma
@@ -314,15 +120,9 @@ class StyleGAN2Loss(Loss):
         self.pl_weight = pl_weight
         self.pl_mean = torch.zeros([], device=device)
 
-    # modified, ws+ position
     def run_G(self, z, c, sync):
-        """
-        생성자(Generator)를 실행합니다.
-        Mapping Network를 통해 Z를 W로 변환하고, Synthesis Network를 통해 이미지를 생성합니다.
-        LDR과 HDR 이미지를 모두 반환하는 것으로 보입니다.
-        """
+        """Mapping Network로 z를 w로 바꾸고 Synthesis Network로 HDR 이미지(cd/m²)를 생성합니다."""
         with misc.ddp_sync(self.G_mapping, sync):
-            # ws = self.G_mapping(z, c)
             ws = self.G_mapping(z, None)
             if self.style_mixing_prob > 0:
                 with torch.autograd.profiler.record_function('style_mixing'):
@@ -331,98 +131,72 @@ class StyleGAN2Loss(Loss):
                     ws[:, cutoff:] = self.G_mapping(torch.randn_like(z), c, skip_w_avg_update=True)[:, cutoff:]
         with misc.ddp_sync(self.G_synthesis, sync):
             img = self.G_synthesis(ws)
-        
-        img_shared = img
-        # [LDR 브랜치 (LDR Branch)]: 생성된 이미지를 [-1, 1] 범위로 클리핑하여 LDR 이미지 생성
-        img_ldr = torch.clip(img_shared, -1, 1)
-        # [HDR 브랜치 (HDR Branch)]: 생성된 이미지를 [-1, 10] (또는 그 이상) 범위로 클리핑하여 HDR 이미지(Highlight 보존) 생성
-        img_hdr = torch.clip(img_shared, -1, 10)
-        img_hdr = torch.clip(img_hdr, -1, 1e8)
-        return img_ldr, img_hdr, ws, img
+        return img, ws
 
-    # for ldr
-    def run_D(self, img, c, sync, isRealImage=False):
-        """
-        LDR 이미지를 위한 판별자(Discriminator)를 실행합니다.
-        """
-        if isRealImage:
-            img = img[:,:3,:,:]    ##(ldr,hdr)
+    def run_D(self, img_d, c, sync):
+        """D 도메인으로 변환된 이미지를 판별합니다."""
         if self.augment_pipe is not None:
-            img = self.augment_pipe(img, isRealImage=isRealImage)
+            img_d = self.augment_pipe(img_d)
         with misc.ddp_sync(self.D, sync):
-            logits = self.D(img, c)
+            logits = self.D(img_d, c)
         return logits
 
-    # for hdr
-    def run_D_hdr(self, img, c, sync, isRealImage=False):
-        """
-        HDR 이미지를 위한 판별자(Discriminator)를 실행합니다.
+    def _accumulate_real(self, img_d, real_c, sync, gain, do_Dmain, do_Dr1):
+        """Dmain: 실제 이미지의 로짓을 최대화합니다. Dr1: R1 정규화를 적용합니다."""
+        name = 'Dreal_Dr1' if do_Dmain and do_Dr1 else 'Dreal' if do_Dmain else 'Dr1'
+        with torch.autograd.profiler.record_function(name + '_forward'):
+            real_img_tmp = img_d.detach().requires_grad_(do_Dr1)
+            real_logits = self.run_D(real_img_tmp, real_c, sync=sync)
+            training_stats.report('Loss/scores/real', real_logits)
+            training_stats.report('Loss/signs/real', real_logits.sign())
 
-        현재 프로젝트는 HDR→HDR 변환이므로 3채널 HDR만 사용합니다.
-        기존 6채널(LDR+HDR) 데이터셋과의 호환성을 위해 채널 수를 확인합니다.
-        """
-        if isRealImage:
-            num_channels = img.shape[1]
-            if num_channels == 6:
-                # 기존 방식: 6채널에서 HDR 부분(채널 3-5) 추출
-                img = img[:, 3:, :, :]
-            elif num_channels == 3:
-                # 현재 프로젝트: 3채널 HDR 전체 사용
-                pass  # img 그대로 사용
-            else:
-                raise ValueError(f"예상치 못한 채널 수: {num_channels}. 3 또는 6이어야 합니다.")
-        if self.augment_pipe is not None:
-            img = self.augment_pipe(img, isRealImage=isRealImage)
-        with misc.ddp_sync(self.D_, sync):
-            logits = self.D_(img, c)
-        return logits
+            loss_Dreal = 0
+            if do_Dmain:
+                loss_Dreal = torch.nn.functional.softplus(-real_logits) # -log(sigmoid(real_logits))
+                training_stats.report('Loss/D/real', loss_Dreal)
 
+            loss_Dr1 = 0
+            if do_Dr1:
+                with torch.autograd.profiler.record_function('r1_grads'), conv2d_gradfix.no_weight_gradients():
+                    r1_grads = torch.autograd.grad(outputs=[real_logits.sum()], inputs=[real_img_tmp], create_graph=True, only_inputs=True)[0]
+                r1_penalty = r1_grads.square().sum([1,2,3])
+                loss_Dr1 = r1_penalty * (self.r1_gamma / 2)
+                training_stats.report('Loss/r1_penalty', r1_penalty)
+                training_stats.report('Loss/D/reg', loss_Dr1)
 
-    def accumulate_gradients(self, phase, real_img, real_c, gen_z, gen_c, sync, gain):
-        """
-        각 학습 단계(phase)에 따라 손실을 계산하고 그래디언트를 누적합니다.
-        StyleLight는 LDR 판별자(D)와 HDR 판별자(D_)를 모두 사용하여, 
-        생성자가 LDR의 사실감과 HDR의 광원 정보를 동시에 학습하도록 유도합니다.
-        """
-        # assert phase in ['Gmain', 'Greg', 'Gboth', 'Dmain', 'Dreg', 'Dboth']
-        assert phase in ['Gmain', 'Greg', 'Gboth', 'Dmain', 'Dreg', 'Dboth', 'D_main', 'D_reg', 'D_both']
+        with torch.autograd.profiler.record_function(name + '_backward'):
+            (real_logits * 0 + loss_Dreal + loss_Dr1).mean().mul(gain).backward()
+
+    def accumulate_gradients(self, phase, real_img, real_c, gen_z, gen_c, sync, gain, pair=None):
+        """각 학습 단계(phase)에 따라 손실을 계산하고 그래디언트를 누적합니다."""
+        assert phase in ['Gmain', 'Greg', 'Gboth', 'Dmain', 'Dreg', 'Dboth']
         do_Gmain = (phase in ['Gmain', 'Gboth'])
-        # LDR 판별자(D) 비활성화 - 현재 프로젝트는 HDR→HDR 변환이므로 HDR 판별자(D_)만 사용
-        do_Dmain = False  # (phase in ['Dmain', 'Dboth'])
-        do_Dmain_ = (phase in ['D_main', 'D_both'])
+        do_Dmain = (phase in ['Dmain', 'Dboth'])
         do_Gpl   = (phase in ['Greg', 'Gboth']) and (self.pl_weight != 0)
-        do_Dr1   = False  # (phase in ['Dreg', 'Dboth']) and (self.r1_gamma != 0)
-        do_Dr1_   = (phase in ['D_reg', 'D_both']) and (self.r1_gamma != 0)
+        do_Dr1   = (phase in ['Dreg', 'Dboth']) and (self.r1_gamma != 0)
 
         # Gmain: 생성된 이미지에 대한 로짓을 최대화합니다 (판별자를 속임).
-        # 현재 프로젝트는 HDR→HDR 변환이므로 HDR 판별자(D_)만 사용합니다.
         if do_Gmain:
             with torch.autograd.profiler.record_function('Gmain_forward'):
-                gen_img_ldr, gen_img_hdr, _gen_ws, _ = self.run_G(gen_z, gen_c, sync=(sync and not do_Gpl))
-                # HDR 판별자만 사용 (LDR 판별자 비활성화)
-                gen_logits_ = self.run_D_hdr(gen_img_hdr, gen_c, sync=False, isRealImage=False)
-                training_stats.report('Loss/scores/fake', gen_logits_)
-                training_stats.report('Loss/signs/fake', gen_logits_.sign())
-                loss_Gmain_ = torch.nn.functional.softplus(-gen_logits_)
+                gen_img, _gen_ws = self.run_G(gen_z, gen_c, sync=(sync and not do_Gpl))
+                gen_logits = self.run_D(hdr_to_log_domain(gen_img), gen_c, sync=False)
+                training_stats.report('Loss/scores/fake', gen_logits)
+                training_stats.report('Loss/signs/fake', gen_logits.sign())
+                loss_Gmain = torch.nn.functional.softplus(-gen_logits) # -log(sigmoid(gen_logits))
+                training_stats.report('Loss/G/loss', loss_Gmain)
             with torch.autograd.profiler.record_function('Gmain_backward'):
-                loss_Gmain_.mean().mul(gain).backward()
+                loss_Gmain.mean().mul(gain).backward()
 
         # Gpl: 경로 길이 정규화(Path length regularization)를 적용합니다.
         if do_Gpl:
             with torch.autograd.profiler.record_function('Gpl_forward'):
-                batch_size = gen_z.shape[0] // self.pl_batch_shrink
-                gen_img_ldr, gen_img_hdr, gen_ws, img = self.run_G(gen_z[:batch_size], gen_c[:batch_size], sync=sync)
-                pl_noise = torch.randn_like(img) / np.sqrt(img.shape[2] * img.shape[3])
-
+                batch_size = max(1, gen_z.shape[0] // self.pl_batch_shrink)
+                gen_img, gen_ws = self.run_G(gen_z[:batch_size], gen_c[:batch_size], sync=sync)
+                img_d = hdr_to_log_domain(gen_img)
+                pl_noise = torch.randn_like(img_d) / np.sqrt(img_d.shape[2] * img_d.shape[3])
                 with torch.autograd.profiler.record_function('pl_grads'), conv2d_gradfix.no_weight_gradients():
-                    # pl_grads = torch.autograd.grad(outputs=[(gen_img * pl_noise).sum()], inputs=[gen_ws], create_graph=True, only_inputs=True)[0]
-                    pl_grads = torch.autograd.grad(outputs=[(img * pl_noise).sum()], inputs=[gen_ws], create_graph=True, only_inputs=True)[0]
-                # pl_lengths = pl_grads.square().sum(2).mean(1).sqrt()
-                # print('pl_grads shape:',pl_grads.shape)
-                if len(gen_ws.shape)==2:
-                    pl_lengths = pl_grads.square().sum(1).sqrt()
-                else:
-                    pl_lengths = pl_grads.square().sum(2).mean(1).sqrt()
+                    pl_grads = torch.autograd.grad(outputs=[(img_d * pl_noise).sum()], inputs=[gen_ws], create_graph=True, only_inputs=True)[0]
+                pl_lengths = pl_grads.square().sum(2).mean(1).sqrt()
                 pl_mean = self.pl_mean.lerp(pl_lengths.mean(), self.pl_decay)
                 self.pl_mean.copy_(pl_mean.detach())
                 pl_penalty = (pl_lengths - pl_mean).square()
@@ -430,106 +204,105 @@ class StyleGAN2Loss(Loss):
                 loss_Gpl = pl_penalty * self.pl_weight
                 training_stats.report('Loss/G/reg', loss_Gpl)
             with torch.autograd.profiler.record_function('Gpl_backward'):
-                (img[:, 0, 0, 0] * 0 + loss_Gpl).mean().mul(gain).backward()
+                (img_d[:, 0, 0, 0] * 0 + loss_Gpl).mean().mul(gain).backward()
 
         # Dmain: 생성된 이미지에 대한 로짓을 최소화합니다.
-        loss_Dgen = 0
         if do_Dmain:
-        # if False:
             with torch.autograd.profiler.record_function('Dgen_forward'):
-                gen_img_ldr, gen_img_hdr, _gen_ws,_ = self.run_G(gen_z, gen_c, sync=False)
-                gen_logits = self.run_D(gen_img_ldr, gen_c, sync=False, isRealImage=False) # Gets synced by loss_Dreal.   ########
-                # gen_logits_ = self.run_D_hdr(gen_img_hdr, gen_c, sync=False, isRealImage=False) # Gets synced by loss_Dreal.   ########
+                gen_img, _gen_ws = self.run_G(gen_z, gen_c, sync=False)
+                gen_logits = self.run_D(hdr_to_log_domain(gen_img), gen_c, sync=False) # Gets synced by loss_Dreal.
                 training_stats.report('Loss/scores/fake', gen_logits)
                 training_stats.report('Loss/signs/fake', gen_logits.sign())
                 loss_Dgen = torch.nn.functional.softplus(gen_logits) # -log(1 - sigmoid(gen_logits))
-                # loss_Dgen_ = torch.nn.functional.softplus(gen_logits_) # -log(1 - sigmoid(gen_logits))
+                training_stats.report('Loss/D/fake', loss_Dgen)
             with torch.autograd.profiler.record_function('Dgen_backward'):
                 loss_Dgen.mean().mul(gain).backward()
 
-        # Dmain: 생성된 이미지에 대한 로짓을 최소화합니다. (HDR)
-        loss_Dgen_ = 0
-        if do_Dmain_:
-            with torch.autograd.profiler.record_function('Dgen_forward'):
-                gen_img_ldr, gen_img_hdr, _gen_ws,_ = self.run_G(gen_z, gen_c, sync=False)
-                # gen_logits = self.run_D(gen_img_ldr, gen_c, sync=False, isRealImage=False) # Gets synced by loss_Dreal.   ########
-                gen_logits_ = self.run_D_hdr(gen_img_hdr, gen_c, sync=False, isRealImage=False) # Gets synced by loss_Dreal.   ########
-                training_stats.report('Loss/scores/fake', gen_logits_)
-                training_stats.report('Loss/signs/fake', gen_logits_.sign())
-                # loss_Dgen = torch.nn.functional.softplus(gen_logits) # -log(1 - sigmoid(gen_logits))
-                loss_Dgen_ = torch.nn.functional.softplus(gen_logits_) # -log(1 - sigmoid(gen_logits))
-            with torch.autograd.profiler.record_function('Dgen_backward_'):
-                # loss_Dgen.mean().mul(gain).backward()
-                loss_Dgen_.mean().mul(gain).backward()
-                # (0*loss_Dgen+loss_Dgen_).mean().mul(gain).backward()
-
-        # Dmain: 실제 이미지에 대한 로짓을 최대화합니다.
-        # Dr1: R1 정규화를 적용합니다.
         if do_Dmain or do_Dr1:
-        # if False:
-            name = 'Dreal_Dr1' if do_Dmain and do_Dr1 else 'Dreal' if do_Dmain else 'Dr1'
-            with torch.autograd.profiler.record_function(name + '_forward'):
-                real_img_tmp = real_img.detach().requires_grad_(do_Dr1)
-                real_logits = self.run_D(real_img_tmp, real_c, sync=sync, isRealImage=True)    ########
-                # real_logits_ = self.run_D_hdr(real_img_tmp, real_c, sync=sync, isRealImage=True)    ########
-                training_stats.report('Loss/scores/real', real_logits)
-                training_stats.report('Loss/signs/real', real_logits.sign())
+            self._accumulate_real(hdr_to_log_domain(real_img), real_c, sync, gain, do_Dmain, do_Dr1)
 
-                loss_Dreal = 0
-                # loss_Dreal_ = 0
-                if do_Dmain:
-                    loss_Dreal = torch.nn.functional.softplus(-real_logits) # -log(sigmoid(real_logits))
-                    # loss_Dreal_ = torch.nn.functional.softplus(-real_logits_) # -log(sigmoid(real_logits))
-                    training_stats.report('Loss/D/loss', loss_Dgen + loss_Dreal)
+#----------------------------------------------------------------------------
 
-                loss_Dr1 = 0
-                if do_Dr1:
-                    with torch.autograd.profiler.record_function('r1_grads'), conv2d_gradfix.no_weight_gradients():
-                        r1_grads = torch.autograd.grad(outputs=[real_logits.sum()], inputs=[real_img_tmp], create_graph=True, only_inputs=True)[0]
-                        # r1_grads_ = torch.autograd.grad(outputs=[real_logits_.sum()], inputs=[real_img_tmp], create_graph=True, only_inputs=True)[0]
-                    r1_penalty = r1_grads.square().sum([1,2,3])
-                    # r1_penalty_ = r1_grads_.square().sum([1,2,3])
-                    loss_Dr1 = r1_penalty * (self.r1_gamma / 2)
-                    # loss_Dr1_ = r1_penalty_ * (self.r1_gamma / 2)
-                    training_stats.report('Loss/r1_penalty', r1_penalty)
-                    training_stats.report('Loss/D/reg', loss_Dr1)
+class Stage2Loss(StyleGAN2Loss):
+    """
+    Stage 2 손실: L_total = λ_phys·L_phys + λ_consist·L_consist + λ_gan·L_gan
 
-            with torch.autograd.profiler.record_function(name + '_backward'):
-                (real_logits * 0 + loss_Dreal + loss_Dr1).mean().mul(gain).backward()
+    - L_phys: 사전 계산한 (w_i, 정답_i) 쌍에서 G(w_i)·s_i를 정답과 비교한다 (cd/m² 기준).
+    - L_consist: 같은 w에서 Stage 1 G와 현재 G를 비교한다.
+    - L_gan: 랜덤 z의 출력에 현재 배치의 노출 s와 결손 마스크를 입혀 판별한다.
+      s는 이미지별 노출 배율이며, 추론에서는 NFoV 입력으로 구한다.
 
-        # Dmain: 실제 이미지에 대한 로짓을 최대화합니다. (HDR)
-        # Dr1: R1 정규화를 적용합니다. (HDR)
-        if do_Dmain_ or do_Dr1_:
-            name = 'Dreal_Dr1_' if do_Dmain_ and do_Dr1_ else 'Dreal_' if do_Dmain_ else 'Dr1_'
-            with torch.autograd.profiler.record_function(name + '_forward_'):
-                real_img_tmp = real_img.detach().requires_grad_(do_Dr1_)
-                # real_logits = self.run_D(real_img_tmp, real_c, sync=sync, isRealImage=True)    ########
-                real_logits_ = self.run_D_hdr(real_img_tmp, real_c, sync=sync, isRealImage=True)    ########
-                training_stats.report('Loss/scores/real_', real_logits_)
-                training_stats.report('Loss/signs/real_', real_logits_.sign())
+    pair는 InversionPairDataset이 공급하는 dict(w, log_s, img, valid, valid_d)이다.
+    """
 
-                # loss_Dreal = 0
-                loss_Dreal_ = 0
-                if do_Dmain_:
-                    # loss_Dreal = torch.nn.functional.softplus(-real_logits) # -log(sigmoid(real_logits))
-                    loss_Dreal_ = torch.nn.functional.softplus(-real_logits_) # -log(sigmoid(real_logits))
-                    training_stats.report('Loss/D/loss_', loss_Dgen_ + loss_Dreal_)
+    def __init__(self, device, G_mapping, G_synthesis, D, G_stage1, augment_pipe=None, r1_gamma=10,
+                 lambda_phys=1.0, lambda_consist=0.5, lambda_gan=1.0,
+                 dtam_kwargs=None, lpips_net='alex'):
+        super().__init__(device, G_mapping, G_synthesis, D, augment_pipe=augment_pipe, style_mixing_prob=0, r1_gamma=r1_gamma, pl_weight=0)
+        self.G_stage1 = G_stage1
+        self.lambda_phys = lambda_phys
+        self.lambda_consist = lambda_consist
+        self.lambda_gan = lambda_gan
+        self.physical_loss = PhysicalLoss(**(dtam_kwargs or {})).to(device)
+        self.consistency_loss = ConsistencyLoss(lpips_net=lpips_net).to(device)
 
-                # loss_Dr1 = 0
-                loss_Dr1_ = 0
-                if do_Dr1_:
-                    with torch.autograd.profiler.record_function('r1_grads_'), conv2d_gradfix.no_weight_gradients():
-                        # r1_grads = torch.autograd.grad(outputs=[real_logits.sum()], inputs=[real_img_tmp], create_graph=True, only_inputs=True)[0]
-                        r1_grads_ = torch.autograd.grad(outputs=[real_logits_.sum()], inputs=[real_img_tmp], create_graph=True, only_inputs=True)[0]
-                    # r1_penalty = r1_grads.square().sum([1,2,3])
-                    r1_penalty_ = r1_grads_.square().sum([1,2,3])
-                    # loss_Dr1 = r1_penalty * (self.r1_gamma / 2)
-                    loss_Dr1_ = r1_penalty_ * (self.r1_gamma / 2)
-                    training_stats.report('Loss/r1_penalty_', r1_penalty_)
-                    training_stats.report('Loss/D/reg_', loss_Dr1_)
+    def _exposure(self, pair):
+        return torch.exp(pair['log_s']).view(-1, 1, 1, 1)
 
-            with torch.autograd.profiler.record_function(name + '_backward_'):
-                (real_logits_ * 0 + loss_Dreal_ + loss_Dr1_).mean().mul(gain).backward()
+    def _fake(self, gen_z, pair, sync):
+        with torch.no_grad():
+            with misc.ddp_sync(self.G_mapping, False):
+                ws = self.G_mapping(gen_z, None)
+        with misc.ddp_sync(self.G_synthesis, sync):
+            fake = self.G_synthesis(ws, noise_mode='const')
+        return fake, ws, hdr_to_log_domain(fake * self._exposure(pair) * pair['valid_d'])
 
+    def accumulate_gradients(self, phase, real_img, real_c, gen_z, gen_c, sync, gain, pair=None):
+        assert phase in ['Gmain', 'Gboth', 'Dmain', 'Dreg', 'Dboth']
+        assert pair is not None
+        do_Gmain = (phase in ['Gmain', 'Gboth'])
+        do_Dmain = (phase in ['Dmain', 'Dboth'])
+        do_Dr1   = (phase in ['Dreg', 'Dboth']) and (self.r1_gamma != 0)
 
+        if do_Gmain:
+            # L_gan + L_consist: 랜덤 z
+            with torch.autograd.profiler.record_function('Gmain_forward'):
+                fake, ws, fake_d = self._fake(gen_z, pair, sync=False)
+                gen_logits = self.run_D(fake_d, gen_c, sync=False)
+                training_stats.report('Loss/scores/fake', gen_logits)
+                training_stats.report('Loss/signs/fake', gen_logits.sign())
+                loss_gan = torch.nn.functional.softplus(-gen_logits).mean()
+                training_stats.report('Loss/G/gan', loss_gan)
+                with torch.no_grad():
+                    ref = self.G_stage1.synthesis(ws, noise_mode='const')
+                loss_consist = self.consistency_loss(ref, fake)
+                training_stats.report('Loss/G/consist', loss_consist)
+            with torch.autograd.profiler.record_function('Gmain_backward'):
+                (self.lambda_gan * loss_gan + self.lambda_consist * loss_consist).mul(gain).backward()
 
+            # L_phys: 사전 계산한 (w, 정답) 쌍
+            with torch.autograd.profiler.record_function('Gphys_forward'):
+                w = pair['w'].unsqueeze(1).repeat([1, ws.shape[1], 1])
+                with misc.ddp_sync(self.G_synthesis, sync):
+                    pred = self.G_synthesis(w, noise_mode='const')
+                loss_phys = self.physical_loss(pred * self._exposure(pair), pair['img'], pair['valid'])
+                training_stats.report('Loss/G/phys', loss_phys)
+            with torch.autograd.profiler.record_function('Gphys_backward'):
+                (self.lambda_phys * loss_phys).mul(gain).backward()
+
+        if do_Dmain:
+            with torch.autograd.profiler.record_function('Dgen_forward'):
+                with torch.no_grad():
+                    _fake, _ws, fake_d = self._fake(gen_z, pair, sync=False)
+                gen_logits = self.run_D(fake_d, gen_c, sync=False) # Gets synced by loss_Dreal.
+                training_stats.report('Loss/scores/fake', gen_logits)
+                training_stats.report('Loss/signs/fake', gen_logits.sign())
+                loss_Dgen = torch.nn.functional.softplus(gen_logits)
+                training_stats.report('Loss/D/fake', loss_Dgen)
+            with torch.autograd.profiler.record_function('Dgen_backward'):
+                loss_Dgen.mean().mul(gain).backward()
+
+        if do_Dmain or do_Dr1:
+            self._accumulate_real(hdr_to_log_domain(real_img * pair['valid_d']), real_c, sync, gain, do_Dmain, do_Dr1)
+
+#----------------------------------------------------------------------------

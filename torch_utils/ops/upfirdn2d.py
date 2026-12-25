@@ -26,12 +26,17 @@ _plugin = None
 def _init():
     global _inited, _plugin
     if not _inited:
-        sources = ['upfirdn2d.cpp', 'upfirdn2d.cu']
-        sources = [os.path.join(os.path.dirname(__file__), s) for s in sources]
-        try:
-            _plugin = custom_ops.get_plugin('upfirdn2d_plugin', sources=sources, extra_cuda_cflags=['--use_fast_math'])
-        except:
-            warnings.warn('Failed to build CUDA kernels for upfirdn2d. Falling back to slow reference implementation. Details:\n\n' + traceback.format_exc())
+        _inited = True
+        if custom_ops.enabled():
+            sources = ['upfirdn2d.cpp', 'upfirdn2d.cu']
+            sources = [os.path.join(os.path.dirname(__file__), s) for s in sources]
+            try:
+                _plugin = custom_ops.get_plugin('upfirdn2d_plugin', sources=sources, extra_cuda_cflags=['--use_fast_math'])
+                # 자가 시험: 빌드는 됐지만 현재 GPU용 코드가 없으면 여기서 실패한다.
+                _plugin.upfirdn2d(torch.zeros([1, 1, 4, 4], device='cuda'), torch.ones([1, 1], device='cuda'), 1, 1, 1, 1, 0, 0, 0, 0, False, 1.0)
+            except:
+                _plugin = None
+                warnings.warn('Failed to build CUDA kernels for upfirdn2d. Falling back to slow reference implementation. Details:\n\n' + traceback.format_exc())
     return _plugin is not None
 
 def _parse_scaling(scaling):

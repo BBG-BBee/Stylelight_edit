@@ -22,6 +22,10 @@ from torch.utils.file_baton import FileBaton
 
 verbosity = 'brief' # Verbosity level: 'none', 'brief', 'full'
 
+def enabled():
+    """커스텀 CUDA op는 STYLELIGHT_CUSTOM_OPS=1일 때만 빌드한다. 기본은 참조 구현을 쓴다."""
+    return os.environ.get('STYLELIGHT_CUSTOM_OPS') == '1'
+
 #----------------------------------------------------------------------------
 # Internal helper funcs.
 

@@ -1,6 +1,9 @@
 import numpy as np
 from PIL import Image
-import wandb
+try:
+    import wandb
+except ImportError:
+    wandb = None
 from PTI_utils import global_config
 import torch
 import matplotlib.pyplot as plt
