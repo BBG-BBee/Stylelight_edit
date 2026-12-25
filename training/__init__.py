@@ -18,7 +18,6 @@ from .tta_augment import (
 
 # S2R-Adapter
 from .s2r_adapter import (
-    S2RAdapterLinear,
     S2RAdapterFullyConnected,
     apply_s2r_adapter_to_generator,
     get_s2r_adapter_parameters,
@@ -41,7 +40,6 @@ __all__ = [
     'IdentityAug',
     'TTAAugmentor',
     # S2R-Adapter
-    'S2RAdapterLinear',
     'S2RAdapterFullyConnected',
     'apply_s2r_adapter_to_generator',
     'get_s2r_adapter_parameters',

@@ -1,6 +1,6 @@
 """
 CUDA 환경 변수를 Python 런타임에서 설정하는 스크립트 (Windows/Linux 지원)
-train.py나 test_lighting.py 실행 전에 import하거나 직접 실행하세요
+학습 스크립트나 test_lighting.py 실행 전에 import하거나 직접 실행하세요
 
 자동으로 CUDA와 컴파일러 경로를 탐지하여 설정합니다.
 """
@@ -124,30 +124,6 @@ def setup_linux_cuda_paths(cuda_home, verbose=True):
         return True
     return False
 
-def setup_torch_cuda_arch(verbose=True):
-    """PyTorch CUDA 아키텍처 설정 (RTX 40 시리즈 호환)"""
-
-    # 기본적으로 RTX 30/40 시리즈를 위한 아키텍처 설정
-    # sm_86: RTX 30xx, sm_89: RTX 40xx
-    # TORCH_CUDA_ARCH_LIST 환경변수가 설정되지 않았거나 호환되지 않는 값이 있으면 수정
-    current_arch = os.environ.get('TORCH_CUDA_ARCH_LIST', '')
-
-    # 10.0 이상의 아키텍처가 있으면 PyTorch 2.x와 호환되지 않음
-    if '10.0' in current_arch or '10.3' in current_arch or '11.0' in current_arch or '12.0' in current_arch:
-        # 호환되는 아키텍처만 설정
-        os.environ['TORCH_CUDA_ARCH_LIST'] = '8.6;8.9'
-        if verbose:
-            print(f"[OK] TORCH_CUDA_ARCH_LIST 수정: 8.6;8.9")
-        return True
-    elif not current_arch:
-        # 설정되어 있지 않으면 기본값 설정
-        os.environ['TORCH_CUDA_ARCH_LIST'] = '8.6;8.9'
-        if verbose:
-            print(f"[OK] TORCH_CUDA_ARCH_LIST 설정: 8.6;8.9")
-        return True
-
-    return False
-
 def setup_cuda_environment(verbose=True):
     """CUDA 및 컴파일러 환경 변수 설정 (Windows/Linux)"""
 
@@ -194,7 +170,6 @@ def setup_cuda_environment(verbose=True):
         # Linux에서 CCCL 경로 설정
         if is_linux():
             setup_linux_cuda_paths(cuda_home, verbose)
-            setup_torch_cuda_arch(verbose)
     else:
         if verbose:
             print("[WARNING] CUDA Toolkit을 찾을 수 없습니다")

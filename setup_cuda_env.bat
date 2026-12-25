@@ -22,10 +22,10 @@ if %ERRORLEVEL% EQU 0 (
     echo ========================================
     echo.
     echo 이제 Python 스크립트를 실행할 수 있습니다:
-    echo   python train.py
+    echo   python train_stage1.py --help
     echo   python test_lighting.py
     echo.
-    echo 참고: train.py와 test_lighting.py는 자동으로 환경을 설정합니다.
+    echo 참고: train_stage1.py, train_stage2.py, test_lighting.py는 자동으로 환경을 설정합니다.
     echo       이 배치 파일 없이도 바로 실행 가능합니다.
     echo.
 ) else (

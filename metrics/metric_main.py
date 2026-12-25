@@ -7,8 +7,10 @@
 # license agreement from NVIDIA CORPORATION is strictly prohibited.
 
 import os
+import copy
 import time
 import json
+import numpy as np
 import torch
 import dnnlib
 
@@ -78,6 +80,38 @@ def report_metric(result_dict, run_dir=None, snapshot_pkl=None):
 
 #----------------------------------------------------------------------------
 # Primary metrics.
+
+@register_metric
+def physval(opts):
+    """Stage 2 검증: val 분할의 (w, s)로 G(w)·s를 정답과 비교합니다. 4방향 ΔEv, RMSE_trans, p99.9 비를 보고합니다."""
+    from metrics.physical_metrics import PhysicalMetrics
+    kwargs = dict(opts.dataset_kwargs)
+    kwargs.update(split='val', tilt_prob=0.0, xflip=False, max_size=None, drop_worst=0.0)
+    dataset = dnnlib.util.construct_class_by_name(**kwargs)
+    G = copy.deepcopy(opts.G).eval().requires_grad_(False).to(opts.device)
+    metrics = PhysicalMetrics()
+    delta_ev, rmse_trans, p999_ratio = [], [], []
+    for index in range(len(dataset)):
+        _img_d, _label, pair = dataset[index]
+        w = torch.from_numpy(pair['w']).to(opts.device).view(1, 1, -1).repeat([1, G.num_ws, 1])
+        target = torch.from_numpy(pair['img']).to(opts.device)[None]
+        valid = torch.from_numpy(pair['valid']).to(opts.device)[None]
+        with torch.no_grad():
+            pred = G.synthesis(w, noise_mode='const') * float(np.exp(pair['log_s']))
+        for yaw in (0.0, np.pi / 2, np.pi, -np.pi / 2):
+            delta_ev.append(metrics.delta_ev(pred, target, valid=valid, yaw=yaw)['delta_ev_rel'])
+        rmse_trans.append(metrics.rmse_transition_zone(pred, target, valid)['rmse_transition'])
+        mask = valid.bool().expand_as(metrics.rgb_to_luminance(pred))
+        pred_lum, gt_lum = metrics.rgb_to_luminance(pred)[mask], metrics.rgb_to_luminance(target)[mask]
+        p999_ratio.append(float(torch.quantile(pred_lum[::16], 0.999) / torch.quantile(gt_lum[::16], 0.999).clamp(min=1e-6)))
+    return dict(physval_delta_ev=float(np.nanmedian(delta_ev)), physval_rmse_trans=float(np.nanmedian(rmse_trans)), physval_p999_ratio=float(np.nanmedian(p999_ratio)))
+
+
+@register_metric
+def fid10k_full(opts):
+    opts.dataset_kwargs.update(max_size=None, xflip=False)
+    fid = frechet_inception_distance.compute_fid(opts, max_real=None, num_gen=10000)
+    return dict(fid10k_full=fid)
 
 @register_metric
 def fid50k_full(opts):

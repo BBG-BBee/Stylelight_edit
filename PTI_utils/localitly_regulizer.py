@@ -1,6 +1,9 @@
 import torch
 import numpy as np
-import wandb
+try:
+    import wandb
+except ImportError:
+    wandb = None
 from PTI_utils import l2_loss
 from PTI_utils import hyperparameters
 from PTI_utils import global_config

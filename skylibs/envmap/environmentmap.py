@@ -2,7 +2,7 @@ import os
 from copy import deepcopy
 
 import numpy as np
-from scipy.ndimage.interpolation import map_coordinates, zoom
+from scipy.ndimage import map_coordinates, zoom
 
 from skylibs.hdrio import imread
 
@@ -247,12 +247,17 @@ class EnvironmentMap:
         source[1:-1, 1:-1] = self.data
         source[0,1:-1] = self.data[0,:]; source[0,0] = self.data[0,0]; source[0,-1] = self.data[0,-1]
         source[-1,1:-1] = self.data[-1,:]; source[-1,0] = self.data[-1,0]; source[-1,-1] = self.data[-1,-1]
-        source[1:-1,0] = self.data[:,0]
-        source[1:-1,-1] = self.data[:,-1]
+        if self.format_ in ('latlong', 'skylatlong'):
+            # 경도는 원형이므로 좌우 경계는 반대쪽 열과 이어진다
+            source[1:-1,0] = self.data[:,-1]
+            source[1:-1,-1] = self.data[:,0]
+        else:
+            source[1:-1,0] = self.data[:,0]
+            source[1:-1,-1] = self.data[:,-1]
 
-        # To avoid displacement due to the padding
-        u += 1./self.data.shape[1]
-        v += 1./self.data.shape[0]
+        # To avoid displacement due to the padding (픽셀 중심 (i+0.5)/N 규약: 0.5 픽셀 보정)
+        u = u + 0.5/self.data.shape[1]
+        v = v + 0.5/self.data.shape[0]
         # flatten, then float (0~1)-->int index
         target = np.vstack((v.flatten()*self.data.shape[0], u.flatten()*self.data.shape[1]))
 

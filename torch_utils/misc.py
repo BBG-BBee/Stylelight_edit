@@ -6,6 +6,7 @@
 # distribution of this software and related documentation without an express
 # license agreement from NVIDIA CORPORATION is strictly prohibited.
 
+import hashlib
 import re
 import contextlib
 import numpy as np
@@ -112,7 +113,7 @@ class InfiniteSampler(torch.utils.data.Sampler):
         assert num_replicas > 0
         assert 0 <= rank < num_replicas
         assert 0 <= window_size <= 1
-        super().__init__(dataset)
+        super().__init__()
         self.dataset = dataset
         self.rank = rank
         self.num_replicas = num_replicas
@@ -138,6 +139,41 @@ class InfiniteSampler(torch.utils.data.Sampler):
                 j = (i - rnd.randint(window)) % order.size
                 order[i], order[j] = order[j], order[i]
             idx += 1
+
+#----------------------------------------------------------------------------
+# SHA-1 of a file, used to tie derived data to the exact checkpoint.
+
+def file_sha1(path):
+    digest = hashlib.sha1()
+    with open(path, 'rb') as f:
+        for chunk in iter(lambda: f.read(1 << 20), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+#----------------------------------------------------------------------------
+# Sampler that draws dataset items indefinitely with the given per-item weights.
+
+class WeightedInfiniteSampler(torch.utils.data.Sampler):
+    def __init__(self, weights, rank=0, num_replicas=1, seed=0, chunk=65536):
+        weights = np.asarray(weights, dtype=np.float64)
+        assert weights.ndim == 1 and weights.size > 0 and (weights >= 0).all() and weights.sum() > 0
+        assert num_replicas > 0
+        assert 0 <= rank < num_replicas
+        super().__init__()
+        self.p = weights / weights.sum()
+        self.rank = rank
+        self.num_replicas = num_replicas
+        self.seed = seed
+        self.chunk = chunk
+
+    def __iter__(self):
+        rnd = np.random.default_rng(self.seed)
+        idx = 0
+        while True:
+            for item in rnd.choice(self.p.size, size=self.chunk, p=self.p):
+                if idx % self.num_replicas == self.rank:
+                    yield int(item)
+                idx += 1
 
 #----------------------------------------------------------------------------
 # Utilities for operating with torch.nn.Module parameters and buffers.

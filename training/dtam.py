@@ -44,7 +44,7 @@ class DTAM(nn.Module):
         >>> luminance = torch.tensor([[[[100, 500, 2000]]]])  # (B, 1, H, W)
         >>> weights = dtam(luminance)
         >>> print(weights)
-        # [[[[1.0, ~3.8, 10.0]]]]
+        # [[[[1.0, ~1.73, 10.0]]]]
     """
 
     def __init__(self,

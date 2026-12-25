@@ -1,19 +1,17 @@
 """
 데이터 전처리 모듈
 
-S2R-HDR 및 Laval Photometric 데이터셋을 위한 전처리 유틸리티
+Laval Photometric 전처리(prepare_datasets)와 Stage 1 혼합 데이터 준비(prepare_stage1) 유틸리티
 """
 
 from .prepare_datasets import (
-    prepare_s2r_hdr,
     prepare_laval_photometric,
     validate_dataset,
-    generate_dataset_json
+    make_laval_split,
 )
 
 __all__ = [
-    'prepare_s2r_hdr',
     'prepare_laval_photometric',
     'validate_dataset',
-    'generate_dataset_json'
+    'make_laval_split',
 ]

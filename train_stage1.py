@@ -1,24 +1,23 @@
 """
 Stage 1 학습 스크립트: 구조 학습 (Structure Learning)
 
-S2R-HDR 데이터셋으로 HDR 파노라마 구조를 학습합니다.
+Structured3D, Realsee3D(pseudo-HDR)와 소량의 실사 HDR을 섞어 HDR 파노라마 구조를 학습합니다.
+데이터는 data_preprocessing/prepare_stage1.py ingest 결과를 사용합니다.
 - DTAM: OFF (비활성화)
-- 손실: GAN + LPIPS + L2
+- 손실: GAN + R1 + PL
 - 정밀도: Full FP32
-- 활성화: Softplus (비음수 물리적 휘도)
+- 출력: 합산 후 Softplus (비음수)
 
 사용법:
-    python train_stage1.py --data /path/to/s2r_hdr --outdir ./training-runs-stage1
-    python train_stage1.py --data /path/to/s2r_hdr --outdir ./training-runs-stage1 --gpus 1 --batch 2
+    python train_stage1.py --data /path/to/stage1_root --outdir ./training-runs-stage1
+    python train_stage1.py --data /path/to/stage1_root --outdir ./training-runs-stage1 --gpus 1 --batch 8 --batch-gpu 4
 """
 
 import os
-import sys
 import click
 import re
 import json
 import tempfile
-import copy
 
 # CUDA 환경 설정
 from setup_env import setup_cuda_environment
@@ -28,7 +27,6 @@ import torch
 import dnnlib
 
 from training import training_loop
-from metrics import metric_main
 from torch_utils import training_stats
 from torch_utils import custom_ops
 
@@ -50,19 +48,18 @@ def setup_stage1_training_kwargs(
     data: str = None,
     subset: int = None,
     mirror: bool = True,
+    shares: str = None,
+    tilt_prob: float = 0.5,
 
     # 학습 설정
+    res: int = 512,
+    output_scale: float = 10.0,
     kimg: int = 10000,
     batch: int = None,
     batch_gpu: int = None,
     gamma: float = None,
 
-    # 증강
-    aug: str = 'ada',
-    target: float = 0.6,
-    augpipe: str = 'bgc',
-
-    # 전이 학습
+    # 재개
     resume: str = None,
 
     # 성능 옵션
@@ -75,9 +72,10 @@ def setup_stage1_training_kwargs(
 
     Stage 1 특징:
     - Full FP32 (HDR 정밀도 보존)
-    - Softplus 활성화 (비음수 물리적 휘도)
+    - 합산 후 Softplus (비음수 출력)
     - DTAM 비활성화 (구조 학습에 집중)
-    - 기본 GAN + LPIPS 손실
+    - GAN + R1 + PL 손실. 랜덤 z에는 정답 짝이 없으므로 픽셀 손실은 쓰지 않음
+    - 판별자 증강 없음 (색, 스케일, 회전 증강은 HDR과 ERP 기하를 해침)
     """
     args = dnnlib.EasyDict()
 
@@ -93,36 +91,43 @@ def setup_stage1_training_kwargs(
     args.image_snapshot_ticks = snap
     args.network_snapshot_ticks = snap
 
-    if metrics is None:
-        metrics = ['fid50k_full']
-    args.metrics = metrics
+    args.metrics = metrics if metrics is not None else []
 
     assert isinstance(seed, int)
     args.random_seed = seed
 
+    if res & (res - 1) != 0 or res < 16:
+        raise UserError('--res must be a power of two')
+
     # ------------------------------------------
-    # 데이터셋 설정 (HDRPhysicalDataset 사용)
+    # 데이터셋 설정
     # ------------------------------------------
     if data is None:
         raise UserError('--data is required')
 
-    # HDRPhysicalDataset 사용 (FP32 선형 HDR)
     args.training_set_kwargs = dnnlib.EasyDict(
-        class_name='training.dataset.HDRPhysicalDataset',
+        class_name='training.dataset.HDRMixedDataset',
         path=data,
-        target_height=512,
-        target_width=1024,
+        target_height=res,
+        target_width=2 * res,
         use_tilt_augment=True,  # 카메라 기울기 augmentation (Stage 1 전용)
+        tilt_prob=tilt_prob,
         use_labels=False,
         max_size=None,
         xflip=mirror,
     )
+    if shares is not None:
+        try:
+            args.training_set_kwargs.shares = {key: float(value) for key, value in (item.split('=') for item in shares.split(','))}
+        except ValueError:
+            raise UserError('--shares must look like structured3d=0.33,realsee=0.60,real=0.07')
 
     args.data_loader_kwargs = dnnlib.EasyDict(
         pin_memory=True,
         num_workers=workers,
-        prefetch_factor=2,
     )
+    if workers > 0:
+        args.data_loader_kwargs.prefetch_factor = 2
 
     # 데이터셋 검증
     try:
@@ -148,7 +153,8 @@ def setup_stage1_training_kwargs(
     # ------------------------------------------
     # 모델 설정 (Full FP32 + Softplus)
     # ------------------------------------------
-    desc += '-fp32-softplus'
+    desc += f'-fp32-softplus-res{res}'
+    channels_dict = {r: min(32768 // r, 512) for r in [2 ** i for i in range(2, int(round(torch.log2(torch.tensor(float(res))).item())) + 1)]}
 
     # Generator 설정
     args.G_kwargs = dnnlib.EasyDict(
@@ -162,11 +168,11 @@ def setup_stage1_training_kwargs(
             conv_clamp=None,
             # HDR 모드 설정
             hdr_mode=True,
-            hdr_activation='softplus',
+            output_scale=output_scale,
             # 채널 설정
             channel_base=32768,
             channel_max=512,
-            channels_dict={4: 512, 8: 512, 16: 512, 32: 512, 64: 512, 128: 256, 256: 128, 512: 64},
+            channels_dict=channels_dict,
         ),
     )
 
@@ -179,7 +185,7 @@ def setup_stage1_training_kwargs(
         # 채널 설정
         channel_base=32768,
         channel_max=512,
-        channels_dict={4: 512, 8: 512, 16: 512, 32: 512, 64: 512, 128: 256, 256: 128, 512: 64},
+        channels_dict=channels_dict,
         block_kwargs=dnnlib.EasyDict(),
         mapping_kwargs=dnnlib.EasyDict(),
         epilogue_kwargs=dnnlib.EasyDict(mbstd_group_size=4),
@@ -188,9 +194,8 @@ def setup_stage1_training_kwargs(
     # ------------------------------------------
     # 최적화 설정
     # ------------------------------------------
-    # RTX 5090 기준 배치 크기 설정
     if batch is None:
-        batch = max(2, 8 // gpus)  # GPU당 2-4
+        batch = max(2, 8 // gpus)
 
     args.batch_size = batch
     if batch_gpu is None:
@@ -212,10 +217,9 @@ def setup_stage1_training_kwargs(
         eps=1e-8,
     )
 
-    # R1 gamma 설정
-    resolution = 512  # 512x1024
+    # R1 gamma 설정 (H×W 픽셀 수 기준)
     if gamma is None:
-        gamma = 0.0002 * (resolution ** 2) / batch
+        gamma = 0.0002 * (res * 2 * res) / batch
     args.loss_kwargs = dnnlib.EasyDict(
         class_name='training.loss.StyleGAN2Loss',
         r1_gamma=gamma,
@@ -230,37 +234,10 @@ def setup_stage1_training_kwargs(
     desc += f'-kimg{kimg}'
 
     # ------------------------------------------
-    # 증강 설정
-    # ------------------------------------------
-    if aug == 'ada':
-        args.ada_target = target
-        desc += f'-ada{target}'
-    elif aug == 'noaug':
-        desc += '-noaug'
-
-    augpipe_specs = {
-        'blit': dict(xflip=1, rotate90=1, xint=1),
-        'geom': dict(scale=1, rotate=1, aniso=1, xfrac=1),
-        'color': dict(brightness=1, contrast=1, lumaflip=1, hue=1, saturation=1),
-        'bg': dict(xflip=1, rotate90=1, xint=1, scale=1, rotate=1, aniso=1, xfrac=1),
-        'bgc': dict(xflip=1, rotate90=1, xint=1, scale=1, rotate=1, aniso=1, xfrac=1,
-                   brightness=1, contrast=1, lumaflip=1, hue=1, saturation=1),
-        'cyclic': dict(cyclic=1),
-    }
-
-    if aug != 'noaug':
-        args.augment_kwargs = dnnlib.EasyDict(
-            class_name='training.augment.AugmentPipe',
-            **augpipe_specs.get(augpipe, augpipe_specs['bgc']),
-        )
-
-    # ------------------------------------------
-    # 전이 학습
+    # 재개
     # ------------------------------------------
     if resume is not None:
         args.resume_pkl = resume
-        args.ada_kimg = 100
-        args.ema_rampup = None
         desc += '-resume'
 
     # ------------------------------------------
@@ -335,33 +312,32 @@ class CommaSeparatedList(click.ParamType):
 @click.pass_context
 
 # 필수 옵션
-@click.option('--data', help='S2R-HDR 데이터셋 경로 (필수)', required=True, metavar='PATH')
+@click.option('--data', help='prepare_stage1.py ingest 출력 경로 (필수)', required=True, metavar='PATH')
 @click.option('--outdir', help='출력 디렉토리 (필수)', required=True, metavar='DIR')
 
 # 일반 옵션
 @click.option('--gpus', help='GPU 개수 [기본값: 1]', type=int, default=1, metavar='INT')
 @click.option('--snap', help='스냅샷 간격 [기본값: 100 ticks]', type=int, default=100, metavar='INT')
-@click.option('--metrics', help='메트릭 목록 또는 "none" [기본값: fid50k_full]', type=CommaSeparatedList(), default='fid50k_full')
+@click.option('--metrics', help='메트릭 목록 또는 "none" [기본값: none]', type=CommaSeparatedList(), default='none')
 @click.option('--seed', help='랜덤 시드 [기본값: 0]', type=int, default=0, metavar='INT')
 @click.option('-n', '--dry-run', help='학습 옵션만 출력하고 종료', is_flag=True)
 
 # 데이터셋
-@click.option('--subset', help='N개 이미지만 사용 [기본값: 전체]', type=int, metavar='INT')
+@click.option('--subset', help='N개 항목만 사용 [기본값: 전체]', type=int, metavar='INT')
 @click.option('--mirror/--no-mirror', help='x-flip 증강 [기본값: True]', default=True)
+@click.option('--shares', help='소스별 비중 [기본값: structured3d=0.33,realsee=0.60,real=0.07]', type=str, metavar='LIST')
+@click.option('--tilt_prob', help='기울기 증강 확률 [기본값: 0.5]', type=float, default=0.5, metavar='FLOAT')
 
 # 학습 설정
+@click.option('--res', help='출력 높이. 너비는 2배 [기본값: 512]', type=int, default=512, metavar='INT')
+@click.option('--output_scale', help='G 출력 배율 [기본값: 10]', type=float, default=10.0, metavar='FLOAT')
 @click.option('--kimg', help='학습 기간 (kimg) [기본값: 10000]', type=int, default=10000, metavar='INT')
 @click.option('--batch', help='배치 크기 [기본값: GPU에 맞게 자동]', type=int, metavar='INT')
 @click.option('--batch-gpu', help='GPU당 마이크로배치 크기 (gradient accumulation용)', type=int, metavar='INT')
 @click.option('--gamma', help='R1 gamma 오버라이드', type=float, metavar='FLOAT')
 
-# 증강
-@click.option('--aug', help='증강 모드 [기본값: ada]', type=click.Choice(['noaug', 'ada']), default='ada')
-@click.option('--target', help='ADA 목표값 [기본값: 0.6]', type=float, default=0.6, metavar='FLOAT')
-@click.option('--augpipe', help='증강 파이프라인 [기본값: bgc]', type=click.Choice(['blit', 'geom', 'color', 'bg', 'bgc', 'cyclic']), default='bgc')
-
-# 전이 학습
-@click.option('--resume', help='체크포인트에서 재개', type=str, metavar='PKL')
+# 재개
+@click.option('--resume', help='스냅샷에서 재개 (kimg와 옵티마이저 상태 포함)', type=str, metavar='PKL')
 
 # 성능 옵션
 @click.option('--workers', help='DataLoader 워커 수 [기본값: 4]', type=int, default=4, metavar='INT')
@@ -372,19 +348,19 @@ def main(ctx, outdir, dry_run, **config_kwargs):
     """
     Stage 1 학습: HDR 파노라마 구조 학습
 
-    S2R-HDR 데이터셋을 사용하여 기본 구조를 학습합니다.
-    Full FP32 정밀도와 Softplus 활성화를 사용합니다.
+    pseudo-HDR 합성 파노라마와 실사 HDR을 섞어 기본 구조를 학습합니다.
+    Full FP32 정밀도와 Softplus 출력을 사용합니다.
 
     \b
     예시:
         # 기본 학습 (1 GPU)
-        python train_stage1.py --data ./data/s2r_hdr --outdir ./training-runs-stage1
+        python train_stage1.py --data ./data/stage1_root --outdir ./training-runs-stage1
 
-        # 2 GPU, 배치 크기 4
-        python train_stage1.py --data ./data/s2r_hdr --outdir ./training-runs-stage1 --gpus 2 --batch 4
+        # 배치 8, 마이크로배치 4
+        python train_stage1.py --data ./data/stage1_root --outdir ./training-runs-stage1 --batch 8 --batch-gpu 4
 
-        # 체크포인트에서 재개
-        python train_stage1.py --data ./data/s2r_hdr --outdir ./training-runs-stage1 --resume ./checkpoint.pkl
+        # 스냅샷에서 재개
+        python train_stage1.py --data ./data/stage1_root --outdir ./training-runs-stage1 --resume ./network-snapshot-000400.pkl
     """
     dnnlib.util.Logger(should_flush=True)
 
@@ -395,11 +371,11 @@ def main(ctx, outdir, dry_run, **config_kwargs):
     print('=' * 60)
     print()
     print('특징:')
-    print('  - 데이터셋: S2R-HDR (합성 HDR 파노라마)')
+    print('  - 데이터셋: Structured3D, Realsee3D (pseudo-HDR) + 실사 HDR')
     print('  - 정밀도: Full FP32')
-    print('  - 활성화: Softplus (비음수 물리적 휘도)')
+    print('  - 출력: 합산 후 Softplus (비음수)')
     print('  - DTAM: OFF (비활성화)')
-    print('  - 손실: GAN + LPIPS + L2')
+    print('  - 손실: GAN + R1 + PL')
     print()
 
     # 학습 옵션 설정
@@ -426,7 +402,7 @@ def main(ctx, outdir, dry_run, **config_kwargs):
     print(f'학습 데이터:     {args.training_set_kwargs.path}')
     print(f'학습 기간:       {args.total_kimg} kimg')
     print(f'GPU 개수:        {args.num_gpus}')
-    print(f'이미지 수:       {args.training_set_kwargs.max_size}')
+    print(f'항목 수:         {args.training_set_kwargs.max_size}')
     print(f'해상도:          {args.training_set_kwargs.resolution}')
     print(f'배치 크기:       {args.batch_size} (GPU당 {args.batch_gpu})')
     print()
@@ -445,12 +421,11 @@ def main(ctx, outdir, dry_run, **config_kwargs):
     # Stage 1 설정 저장
     stage1_config = {
         'stage': 1,
-        'description': 'Structure Learning with S2R-HDR',
-        'dataset': 's2r_hdr',
+        'description': 'Structure Learning with mixed pseudo-HDR and real HDR panoramas',
         'fp32': True,
         'activation': 'softplus',
         'dtam_enabled': False,
-        'loss_components': ['gan', 'lpips', 'l2'],
+        'loss_components': ['gan', 'r1', 'pl'],
     }
     with open(os.path.join(args.run_dir, 'stage1_config.json'), 'wt') as f:
         json.dump(stage1_config, f, indent=2)
@@ -476,7 +451,8 @@ def main(ctx, outdir, dry_run, **config_kwargs):
     print(f'체크포인트 위치: {args.run_dir}')
     print()
     print('다음 단계:')
-    print('  python train_stage2.py --stage1_ckpt <stage1_checkpoint.pkl> --data <laval_dataset>')
+    print('  python precompute_inversion.py --stage1_ckpt <stage1_checkpoint.pkl> --data <laval_dataset> --split data_splits/laval_split.json --outdir <pairs_dir>')
+    print('  python train_stage2.py --stage1_ckpt <stage1_checkpoint.pkl> --data <laval_dataset> --pairs <pairs_dir>/pairs.npz --split data_splits/laval_split.json --outdir <outdir>')
     print()
 
 #----------------------------------------------------------------------------

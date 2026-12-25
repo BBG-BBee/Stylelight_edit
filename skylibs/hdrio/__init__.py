@@ -2,7 +2,7 @@ import os
 import subprocess
 
 import numpy as np
-import imageio
+import imageio.v2 as imageio
 
 __version__ = "0.6.2"
 
@@ -93,36 +93,26 @@ Refer to the ImageIO API ( http://imageio.readthedocs.io/en/latest/userapi.html
     imageio.imwrite(filename, data, **kwargs)
 
 
-def _hdr_read(filename, use_imageio=False):
-    """Read hdr file.
-
-.. TODO:
-
-    * Support axis other than -Y +X
-"""
-    if use_imageio:
-        return imageio.imread(filename, **kwargs)
-
+def read_hdr_exposure(filename):
+    """Radiance 헤더의 EXPOSURE 값을 모두 곱해 반환한다. 파일 값 / 이 값 = W/sr/m²."""
+    exposure = 1.0
     with open(filename, "rb") as f:
-        MAGIC = f.readline().strip()
-        assert MAGIC == b'#?RADIANCE', "Wrong header found in {}".format(filename)
-        comments = b""
-        while comments[:6] != b"FORMAT":
-            comments = f.readline().strip()
-            assert comments[:3] != b"-Y ", "Could not find data format"
-        assert comments == b'FORMAT=32-bit_rle_rgbe', "Format not supported"
-        while comments[:3] != b"-Y ":
-            comments = f.readline().strip()
-        _, height, _, width = comments.decode("ascii").split(" ")
-        height, width = int(height), int(width)
-        rgbe = np.fromfile(f, dtype=np.uint8).reshape((height, width, 4))
-        rgb = np.empty((height, width, 3), dtype=np.float)
-        rgb[...,0] = np.ldexp(rgbe[...,0], rgbe[...,3].astype('int') - 128)
-        rgb[...,1] = np.ldexp(rgbe[...,1], rgbe[...,3].astype('int') - 128)
-        rgb[...,2] = np.ldexp(rgbe[...,2], rgbe[...,3].astype('int') - 128)
-        # TODO: This will rescale all the values to be in [0, 1]. Find a way to retrieve the original values.
-        rgb /= rgb.max()
-    return rgb
+        for _ in range(1024):
+            line = f.readline(4096)
+            if not line or not line.strip():
+                break
+            if line.startswith(b"EXPOSURE="):
+                exposure *= float(line.split(b"=", 1)[1])
+    return exposure
+
+
+def _hdr_read(filename):
+    """Radiance hdr 파일을 읽어 EXPOSURE를 되돌린 RGB float32를 반환한다 (W/sr/m²)."""
+    import cv2
+    bgr = cv2.imread(filename, cv2.IMREAD_ANYDEPTH | cv2.IMREAD_COLOR)
+    if bgr is None:
+        raise IOError("Could not read Radiance file: {}".format(filename))
+    return bgr[..., ::-1].astype(np.float32) / read_hdr_exposure(filename)
 
 
 __all__ = ['imwrite', 'imsave', 'imread']

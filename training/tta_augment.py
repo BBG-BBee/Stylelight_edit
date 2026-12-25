@@ -8,8 +8,8 @@ S2R-HDR 논문의 TTA 기법을 Stylelight에 적용합니다.
 2. 각 증강된 입력으로 파노라마 생성
 3. 출력들의 분산으로 불확실성(U(x)) 계산
 4. 불확실성에 따라 스케일 동적 조절:
-   - scale1 = 1 - U(x) (공유 브랜치)
-   - scale2 = 1 + U(x) (전송 브랜치)
+   - scale1 = 학습값 × (1 - U(x)) (전송 브랜치 1)
+   - scale2 = 학습값 × (1 + U(x)) (전송 브랜치 2)
 
 사용 시나리오:
 - 기본: Laval 데이터로 파인튜닝 → TTA 불필요
@@ -150,11 +150,11 @@ class PermAug(nn.Module):
     S2R-HDR 원본 참조: utils/aug.py PermAug
 
     Args:
-        perm: 채널 순열 (예: [2, 0, 1] → BGR)
+        perm: 채널 순열 (예: [2, 1, 0] → BGR)
               None이면 랜덤 생성
 
     Example:
-        >>> aug = PermAug(perm=[2, 0, 1])  # RGB → BGR
+        >>> aug = PermAug(perm=[2, 1, 0])  # RGB → BGR
         >>> augmented = aug.transform(image)
         >>> restored = aug.transform_back(output)
     """

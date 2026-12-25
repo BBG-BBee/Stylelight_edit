@@ -1,0 +1,22 @@
+# RTX 5090(sm_120)은 CUDA 12.8 빌드가 필요하고, torch 2.7은 Python 3.9 이상을 요구한다.
+#   conda create -n stylelight_cu128 python=3.10
+#   pip install torch==2.7.1+cu128 torchvision==0.22.1+cu128 --index-url https://download.pytorch.org/whl/cu128
+#   pip install -r requirements.txt
+numpy==1.26.4
+scipy==1.13.1
+opencv-python-headless==4.10.0.84
+OpenEXR==3.4.4
+imageio==2.34.2
+lpips==0.1.4
+timm==1.0.15
+einops==0.8.1
+click==8.1.8
+tensorboard==2.19.0
+setuptools==75.8.0
+psutil
+tqdm
+requests
+matplotlib
+pillow
+pytest
+ninja

@@ -84,29 +84,28 @@ def imread(filename, bufferImage=None, rgb=True):
     dtGlobal = list(header['channels'].values())[0].type
 
     if rgb is True:
-        # Create the read buffer if needed
-        data = bufferImage if bufferImage is not None else np.empty((h, w, nc), dtype=pixformat_mapping[dtGlobal.v])
-
         if nc == 1:  # Greyscale
             cname = list(header['channels'].keys())[0]
-            data = np.fromstring(f.channel(cname), dtype=pixformat_mapping[dtGlobal.v]).reshape(h, w, 1)
+            data = np.frombuffer(f.channel(cname), dtype=pixformat_mapping[dtGlobal.v]).reshape(h, w, 1).copy()
         else:
             assert 'R' in header['channels'] and 'G' in header['channels'] and 'B' in header['channels'], "Not a grayscale image, but no RGB data!"
             channelsToUse = ('R', 'G', 'B', 'A') if 'A' in header['channels'] else ('R', 'G', 'B')
             nc = len(channelsToUse)
+            # Create the read buffer if needed
+            data = bufferImage if bufferImage is not None else np.empty((h, w, nc), dtype=pixformat_mapping[dtGlobal.v])
             for i, c in enumerate(channelsToUse):
                 # Check the data type
                 dt = header['channels'][c].type
                 if dt.v != dtGlobal.v:
-                    data[:, :, i] = np.fromstring(f.channel(c), dtype=pixformat_mapping[dt.v]).reshape((h, w)).astype(pixformat_mapping[dtGlobal.v])
+                    data[:, :, i] = np.frombuffer(f.channel(c), dtype=pixformat_mapping[dt.v]).reshape((h, w)).astype(pixformat_mapping[dtGlobal.v])
                 else:
-                    data[:, :, i] = np.fromstring(f.channel(c), dtype=pixformat_mapping[dt.v]).reshape((h, w))
+                    data[:, :, i] = np.frombuffer(f.channel(c), dtype=pixformat_mapping[dt.v]).reshape((h, w))
     else:
         data = {}
 
         for i, c in enumerate(header['channels']):
             dt = header['channels'][c].type
-            data[c] = np.fromstring(f.channel(c), dtype=pixformat_mapping[dt.v]).reshape((h, w))
+            data[c] = np.frombuffer(f.channel(c), dtype=pixformat_mapping[dt.v]).reshape((h, w)).copy()
 
         if rgb == "hybrid":
             ordering = {key: i for i, key in enumerate("RGBAXYZ")}
@@ -139,7 +138,7 @@ def imwrite(filename, arr, **params):
     Write an .exr file from an input array.
 
     Optional params : 
-    channel_names = name of the channels, defaults to "RGB" for 3-channel, "Y" for grayscale, and "Y{n}" for N channels.
+    channel_names = name of the channels, defaults to "RGB" for 3-channel, "RGBA" for 4-channel, "Y" for grayscale, and "Y{n}" for N channels.
     compression = 'NONE' | 'RLE' | 'ZIPS' | 'ZIP' | 'PIZ' | 'PXR24' (default PIZ)
     pixeltype = 'HALF' | 'FLOAT' | 'UINT' (default : dtype of the input array if float16, float32 or uint32, else float16)
 
@@ -155,12 +154,14 @@ def imwrite(filename, arr, **params):
     
     if "channel_names" in params:
         ch_names = params["channel_names"]
-        assert ch_names >= d, "Provide as many channel names as channels in the array."
+        assert len(ch_names) >= d, "Provide as many channel names as channels in the array."
     else:
         if d == 1:
             ch_names = ["Y"]
         elif d == 3:
             ch_names = ["R","G","B"]
+        elif d == 4:
+            ch_names = ["R","G","B","A"]
         else:
             ch_names = ['Y{}'.format(idx) for idx in range(d)]
 
@@ -216,9 +217,9 @@ def imwrite(filename, arr, **params):
 
     # Convert to strings
     if d == 1:
-        data = [ arr.astype(numpy_pixformat).tostring() ]
+        data = [ arr.astype(numpy_pixformat).tobytes() ]
     else:
-        data = [ arr[:,:,c].astype(numpy_pixformat).tostring() for c in range(d) ]
+        data = [ arr[:,:,c].astype(numpy_pixformat).tobytes() for c in range(d) ]
 
     outHeader = OpenEXR.Header(w, h)
     outHeader['compression'] = imath_compression        # Apply compression
