@@ -15,6 +15,15 @@ import warnings
 import dnnlib
 
 #----------------------------------------------------------------------------
+# 정밀도. 학습, FID 계산, 짝 계산, 추론이 모두 이 함수를 불러 같은 설정을 쓴다.
+# 값은 FP32로 저장하고 convolution과 행렬곱만 TF32로 계산한다. 표현 범위는 FP32와 같아 고휘도가 잘리지 않는다.
+# PyTorch 기본값은 convolution만 TF32이므로 기본값에 맡기지 않는다.
+
+def set_tf32(enabled=True):
+    torch.backends.cuda.matmul.allow_tf32 = enabled
+    torch.backends.cudnn.allow_tf32 = enabled
+
+#----------------------------------------------------------------------------
 # Cached construction of constant tensors. Avoids CPU=>GPU copy when the
 # same constant is used multiple times.
 

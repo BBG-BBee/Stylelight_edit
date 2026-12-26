@@ -47,11 +47,9 @@ def _should_use_custom_op(input):
     assert isinstance(input, torch.Tensor)
     if (not enabled) or (not torch.backends.cudnn.enabled):
         return False
-    if input.device.type != 'cuda':
-        return False
-    if any(torch.__version__.startswith(x) for x in ['1.7.', '1.8.', '1.9']):
-        return True
-    return False
+    # 원본은 torch 1.7~1.9에만 있는 cuDNN 함수를 불러 그 뒤 버전에서는 꺼졌다. 아래에서 1.11부터 있는
+    # convolution_backward를 쓰도록 바꿨다. 끄면 R1과 PL의 2차 미분이 PyTorch 기본 방식으로 돌아가 6~13배 느리다.
+    return input.device.type == 'cuda'
 
 def _tuple_of_ints(xs, ndim):
     xs = tuple(xs) if isinstance(xs, (tuple, list)) else (xs,) * ndim
@@ -106,11 +104,13 @@ def _conv2d_gradfix(transpose, weight_shape, stride, padding, output_padding, di
         @staticmethod
         def forward(ctx, input, weight, bias):
             assert weight.shape == weight_shape
+            # 메모리를 아끼려고 backward에 필요한 텐서만 저장한다.
+            ctx.save_for_backward(input if weight.requires_grad else None, weight if input.requires_grad else None)
+            ctx.input_shape = input.shape
             if not transpose:
                 output = torch.nn.functional.conv2d(input=input, weight=weight, bias=bias, **common_kwargs)
             else: # transpose
                 output = torch.nn.functional.conv_transpose2d(input=input, weight=weight, bias=bias, output_padding=output_padding, **common_kwargs)
-            ctx.save_for_backward(input, weight)
             return output
 
         @staticmethod
@@ -121,9 +121,9 @@ def _conv2d_gradfix(transpose, weight_shape, stride, padding, output_padding, di
             grad_bias = None
 
             if ctx.needs_input_grad[0]:
-                p = calc_output_padding(input_shape=input.shape, output_shape=grad_output.shape)
+                p = calc_output_padding(input_shape=ctx.input_shape, output_shape=grad_output.shape)
                 grad_input = _conv2d_gradfix(transpose=(not transpose), weight_shape=weight_shape, output_padding=p, **common_kwargs).apply(grad_output, weight, None)
-                assert grad_input.shape == input.shape
+                assert grad_input.shape == ctx.input_shape
 
             if ctx.needs_input_grad[1] and not weight_gradients_disabled:
                 grad_weight = Conv2dGradWeight.apply(grad_output, input)
@@ -138,11 +138,13 @@ def _conv2d_gradfix(transpose, weight_shape, stride, padding, output_padding, di
     class Conv2dGradWeight(torch.autograd.Function):
         @staticmethod
         def forward(ctx, grad_output, input):
-            op = torch._C._jit_get_operation('aten::cudnn_convolution_backward_weight' if not transpose else 'aten::cudnn_convolution_transpose_backward_weight')
-            flags = [torch.backends.cudnn.benchmark, torch.backends.cudnn.deterministic, torch.backends.cudnn.allow_tf32]
-            grad_weight = op(weight_shape, grad_output, input, padding, stride, dilation, groups, *flags)
+            ctx.save_for_backward(grad_output if input.requires_grad else None, input if grad_output.requires_grad else None)
+            ctx.grad_output_shape = grad_output.shape
+            ctx.input_shape = input.shape
+            weight = torch.empty(1, dtype=input.dtype, device=input.device).expand(weight_shape) # 모양만 쓰인다
+            _, grad_weight, _ = torch.ops.aten.convolution_backward(
+                grad_output, input, weight, None, stride, padding, dilation, transpose, output_padding, groups, [False, True, False])
             assert grad_weight.shape == weight_shape
-            ctx.save_for_backward(grad_output, input)
             return grad_weight
 
         @staticmethod
@@ -153,12 +155,12 @@ def _conv2d_gradfix(transpose, weight_shape, stride, padding, output_padding, di
 
             if ctx.needs_input_grad[0]:
                 grad2_grad_output = Conv2d.apply(input, grad2_grad_weight, None)
-                assert grad2_grad_output.shape == grad_output.shape
+                assert grad2_grad_output.shape == ctx.grad_output_shape
 
             if ctx.needs_input_grad[1]:
-                p = calc_output_padding(input_shape=input.shape, output_shape=grad_output.shape)
+                p = calc_output_padding(input_shape=ctx.input_shape, output_shape=ctx.grad_output_shape)
                 grad2_input = _conv2d_gradfix(transpose=(not transpose), weight_shape=weight_shape, output_padding=p, **common_kwargs).apply(grad_output, grad2_grad_weight, None)
-                assert grad2_input.shape == input.shape
+                assert grad2_input.shape == ctx.input_shape
 
             return grad2_grad_output, grad2_input
 

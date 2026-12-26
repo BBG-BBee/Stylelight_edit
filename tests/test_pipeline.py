@@ -530,6 +530,7 @@ def test_evaluate_is_reproducible_regardless_of_order(tmp_path):
     assert run('reversed', ['b.exr', 'a.exr']) == first
     assert run('other_seed', ['a.exr', 'b.exr'], seed=1) != first
     assert torch.backends.cudnn.deterministic
+    assert torch.backends.cudnn.allow_tf32 and torch.backends.cuda.matmul.allow_tf32
 
 
 def test_evaluate_empty_subset_is_an_error(tmp_path):

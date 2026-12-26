@@ -90,7 +90,7 @@ def setup_stage2_training_kwargs(
 
     # 성능 옵션
     workers: int = 4,
-    allow_tf32: bool = False,
+    allow_tf32: bool = True,
     nobench: bool = False,
 ):
     """Stage 2 학습 설정 구성"""
@@ -199,7 +199,7 @@ def setup_stage2_training_kwargs(
     if batch is None:
         batch = max(2, 8 // gpus)
     args.batch_size = batch
-    # 512×1024에서 8장을 한 번에 올리면 32GB를 넘으므로 4장씩 나눠 누적합니다.
+    # 512×1024 학습 메모리를 5090에서 재기 전이라 4장씩 나눠 누적합니다.
     args.batch_gpu = batch_gpu if batch_gpu is not None else math.gcd(batch, 4)
 
     args.G_opt_kwargs = dnnlib.EasyDict(
@@ -241,8 +241,7 @@ def setup_stage2_training_kwargs(
         desc += '-resume'
     if nobench:
         args.cudnn_benchmark = False
-    if allow_tf32:
-        args.allow_tf32 = True
+    args.allow_tf32 = allow_tf32
 
     args.task_name = 'Stage2-HDR-Physical'
 
@@ -354,7 +353,7 @@ class CommaSeparatedList(click.ParamType):
 # 성능 옵션
 @click.option('--workers', help='DataLoader 워커 수 [기본값: 4]', type=int, default=4, metavar='INT')
 @click.option('--nobench', help='cuDNN 벤치마킹 비활성화', is_flag=True)
-@click.option('--allow-tf32', help='TF32 허용', is_flag=True)
+@click.option('--allow-tf32/--no-allow-tf32', help='convolution과 행렬곱을 TF32로 계산. 값은 FP32로 저장 [기본값: True]', default=True)
 
 def main(ctx, outdir, dry_run, **config_kwargs):
     """
