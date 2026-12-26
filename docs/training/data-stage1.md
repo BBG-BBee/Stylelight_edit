@@ -35,7 +35,7 @@ S2R-HDR은 쓰지 않습니다. ERP 파노라마가 아니어서 천장과 바�
 
 ## 2. 전체 순서
 
-2.1~2.3은 완료되어 결과 CSV가 저장소에 있습니다. **2.4의 전량 변환부터 시작하세요.** 저장소 루트에서 `stylelight_cu128` 환경으로 실행합니다.
+2.8까지 모두 끝났습니다(2026-12-27, 결과는 7.5절). 학습할 때는 만들어 둔 `stage1_root`를 그대로 옮겨 쓰세요. 아래는 다시 만들 때의 순서이며, 저장소 루트에서 `stylelight_cu128` 환경으로 실행합니다.
 
 ```bash
 # 2.1 후보 선별 (완료)
@@ -62,9 +62,9 @@ python data_preprocessing/prepare_stage1.py select-highlight \
     --candidates data_splits/selection/candidates/structured3d.csv \
     --ldr_root <Structured3D> --out data_splits/selection/structured3d.csv
 
-# 2.4 panoLANet으로 전량 변환해 raw/에 저장 (사용자, 저장소 밖)
+# 2.4 panoLANet으로 전량 변환해 raw/에 저장 (완료. 사용자, 저장소 밖)
 
-# 2.5 실사 HDR 120장과 conversion.json을 raw/에 배치 (3장)
+# 2.5 실사 HDR 120장과 conversion.json을 raw/에 배치 (완료. 3장)
 
 # 2.6 소스별 100장으로 게이트 확인
 python data_preprocessing/prepare_stage1.py ingest \
@@ -72,18 +72,18 @@ python data_preprocessing/prepare_stage1.py ingest \
     --laval_root <Laval> --laval_split data_splits/laval_split.json \
     --out_root stage1_pilot --pilot 100 --ldr_root ldr --structured3d_root <Structured3D>
 
-# 2.7 전량 처리. --force 없이 실행해 실패 목록 확인 (4장)
+# 2.7 전량 처리. --force 없이 실행해 실패 목록 확인 (완료. 4장)
 python data_preprocessing/prepare_stage1.py ingest \
     --raw_root raw --selection_dir data_splits/selection \
     --laval_root <Laval> --laval_split data_splits/laval_split.json \
     --out_root stage1_root --ldr_root ldr --structured3d_root <Structured3D>
 
-# 2.8 실패한 게이트가 하이라이트뿐이면 2.7의 명령에 --force를 붙여 다시 실행
+# 2.8 실패한 게이트가 하이라이트뿐이면 2.7의 명령에 --force를 붙여 다시 실행 (완료)
 ```
 
 - **변환 명령:** 변환 스크립트 `convert_pano.py`와 `사용법.md`는 저장소 밖의 LANet 폴더(로컬 PC의 `D:\DigitalFrontier\LANet`)에 있습니다. 이 PC의 경로를 채운 변환과 ingest 명령도 `사용법.md`에 있습니다.
 - **저장 공간:** 전량이면 `raw`가 약 43GB, `stage1_root`가 약 65GB입니다. 상대 경로로 두면 저장소 안에 생기므로 여유가 있는 드라이브의 경로를 주세요.
-- **소요 시간:** 로컬 PC에서 전량 변환과 전량 ingest가 각각 약 2시간입니다. 변환은 소스별 100장, ingest는 Windows 드라이브(`/mnt/e`)에서 소스별 60장으로 재어 추정했습니다.
+- **소요 시간:** 로컬 PC에서 전량 변환이 약 1시간 35분, 전량 ingest가 약 35분 걸렸습니다(저장된 파일의 시각 기준).
 - **`--ldr_root`:** 2.3에는 JPG가 들어 있는 폴더(`ldr/realsee`)를, 2.6과 2.7에는 그 상위 폴더(`ldr`)를 줍니다.
 - **2.6 생략:** 지금의 목록과 변환 설정은 소스별 100장 시험에서 하이라이트 외의 게이트를 모두 통과했습니다(7.3절). 바꾸지 않았다면 2.7로 넘어가도 됩니다. 바꿨다면 전량 변환 전에 100장만 변환해 먼저 확인하세요.
 
@@ -286,7 +286,7 @@ python train_stage1.py --data stage1_root --outdir training-runs-stage1 --batch 
 ## 6. 한계
 
 - **실사 HDR의 반복:** 108장을 8%로 뽑으면 실사 한 장이 Realsee3D 한 장보다 약 26배 자주 나옵니다. D가 암기할 위험이 있으니 생성 표본마다 가장 닮은 실사 이미지를 찾아 비교하세요. 복제 징후가 보이면 `--shares structured3d=0.475,realsee=0.475,real=0.05`로 실사 비중을 낮춥니다.
-- **하이라이트:** 학습 표본에서 300 cd/m² 이상인 픽셀의 약 39%, 1,000 cd/m² 이상인 픽셀의 약 71%를 8%뿐인 실사 HDR이 맡습니다(표본 추정). 이 양으로 G가 강한 광원을 충분히 배우는지는 측정하지 않았습니다.
+- **하이라이트:** 학습 표본에서 300 cd/m² 이상인 픽셀의 약 40%, 1,000 cd/m² 이상인 픽셀의 약 73%를 8%뿐인 실사 HDR이 맡습니다(전량 manifest로 계산). 이 양으로 G가 강한 광원을 충분히 배우는지는 측정하지 않았습니다.
 - **광원 기준 선별:** 위쪽에 광원이 보이는 이미지만 남겼으므로, G가 없는 천장 광원을 만들거나 어두운 장면을 지나치게 밝힐 우려가 있습니다. 다만 천장 부근(앙각 30° 이상)에 강한 광원이 없는 이미지가 학습 표본의 약 30%로 Laval(약 20%)보다 많아, 데이터가 천장 광원 쪽으로 치우치지는 않았습니다(소스별 500장 추정). 학습 뒤에 [마일스톤](../technical/milestones.md) M6의 점검으로 확인하세요.
 - **실사 검증:** 검증 12장은 분리만 합니다. 생성 샘플과 휘도 통계를 비교하는 기능은 아직 없습니다.
 - **panoLANet의 학습 데이터:** [논문](https://arxiv.org/abs/2109.06688)의 목록에 Laval Indoor 2,233장과 HDRI Haven(현 Poly Haven) 322장이 있습니다. 그래서 Laval test 지표가 실제 성능보다 좋게 나올 수 있고, 실사 검증 12장도 변환기와 완전히 독립이라고 볼 수 없습니다. 영향은 측정하지 않았습니다.
@@ -296,7 +296,7 @@ python train_stage1.py --data stage1_root --outdir training-runs-stage1 --batch 
 
 ## 7. 시험 기록
 
-선별, 비중, 변환 설정을 정하면서 2026-12-25에 한 시험입니다. 데이터를 준비하는 데 다시 할 필요는 없습니다.
+7.1~7.4절은 선별, 비중, 변환 설정을 정하면서 2026-12-25에 한 시험이고, 7.5절은 전량 처리 결과입니다. 데이터를 준비하는 데 다시 할 필요는 없습니다.
 
 ### 7.1 선별과 비중의 효과
 
@@ -373,3 +373,19 @@ python train_stage1.py --data stage1_root --outdir training-runs-stage1 --batch 
 
 - **원출력 대비:** 이미지별로 비교하면 두 노출 모두에서 합성의 휘도와 조도 오차가 더 작습니다(차이의 95% 신뢰구간이 모두 0 미만). 색 얼룩은 사라지고 하이라이트 비율은 거의 그대로입니다.
 - **남는 문제:** 어두운 노출에서는 LDR을 그대로 쓸 때의 오차가 가장 작습니다. 포화된 곳의 실제 밝기가 백색을 조금 넘는 정도인데도 모델이 지나치게 밝히기 때문입니다.
+
+### 7.5 전량 변환과 ingest 결과
+
+2026-12-27에 확인한 결과입니다. 거부된 파일은 없고, 실패한 게이트는 감수하기로 한 하이라이트 4건뿐입니다.
+
+| 항목 | Realsee3D | Structured3D | 실사 HDR (학습) | 게이트 |
+|------|-----------|--------------|-----------------|--------|
+| 장수 | 16,238 | 8,969 | 108 (검증 12장 별도) | 선별 목록과 일치 |
+| 이음새가 끊긴 이미지 | 102장 (0.6%) | 360장 (4.0%) | 1장 (0.9%) | 5% 이하 |
+| 중간조 기울기 | 1.004 | 1.000 | - | 0.85~1.15 |
+| 게인 | 32.61 | 35.14 | 이미지별 | - |
+| `frac≥300` 중앙값 | 0.00021 | 0.00050 | 0.00873 | 0.00072 이상 (pseudo-HDR만) |
+| `frac≥1000` 중앙값 | 0.00000 | 0.00000 | 0.00371 | 0.00033 이상 (pseudo-HDR만) |
+
+- **파일:** 25,327장 모두 이름과 크기가 선별 목록, ingest 기록과 같습니다. 실사 120장 전부와 무작위 3,641장을 다시 읽어 손상, NaN, 음수가 없고 휘도 통계가 기록과 같은 것을 확인했습니다.
+- **포화부 합성:** 소스별로 150장을 원본 LDR과 비교했습니다. 포화되지 않은 픽셀은 선형 LDR과 최대 0.05% 차이(16비트 저장 오차)이고, 300장 모두 포화된 곳에 LDR보다 5% 넘게 밝아진 픽셀이 있으며 LDR보다 어두워진 픽셀은 없습니다.
