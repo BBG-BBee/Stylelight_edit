@@ -8,7 +8,6 @@
 
 import os
 import csv
-import warnings
 import numpy as np
 import zipfile
 import PIL.Image
@@ -24,7 +23,7 @@ except ImportError:
 
 from skylibs.envmap import EnvironmentMap, rotation_matrix
 from training.tonemapping import TonemapHDR
-from utils.hdr_utils import log_domain_resize, read_hdr_cdm2
+from utils.hdr_utils import MIN_LUMINANCE, log_domain_resize, read_hdr_cdm2
 #----------------------------------------------------------------------------
 
 class Dataset(torch.utils.data.Dataset):
@@ -281,7 +280,7 @@ def presence_mask(image_hdr, erode=2):
     Laval은 파노라마 아래쪽 픽셀의 약 12%가 값 0입니다. 경계의 보간 영향을 피하려고 침식합니다.
     """
     lum = 0.2126 * image_hdr[..., 0] + 0.7152 * image_hdr[..., 1] + 0.0722 * image_hdr[..., 2]
-    mask = (lum > 1e-6).astype(np.uint8)
+    mask = (lum > MIN_LUMINANCE).astype(np.uint8)
     if erode > 0:
         mask = cv2.erode(mask, np.ones((3, 3), np.uint8), iterations=erode)
     return mask.astype(np.float32)
@@ -420,23 +419,24 @@ class HDRMixedDataset(HDRPhysicalDataset):
 
     manifest.csv의 소스별로 목표 비중에 맞춰 뽑을 수 있도록 표본 가중치를 제공합니다.
     게인은 Laval 앵커 기준 스케일 정합용입니다. pseudo-HDR은 소스당 상수, 실사는 이미지별 값입니다.
-    실사 HDR만 yaw 가상 항목(xflip과 합쳐 yaw(12)×flip(2))과 노출 증강을 받습니다.
+    yaw(정수 픽셀 원형 이동)와 xflip은 전 소스에, 노출 증강은 실사 HDR에만 적용합니다.
+    기울기 증강은 기본으로 끕니다. 비조건부 G가 기운 장면을 정상 분포로 배우면 천장 광원 위치가 흐려지기 때문입니다.
     """
-    DEFAULT_SHARES = dict(structured3d=0.33, realsee=0.60, real=0.07)
+    DEFAULT_SHARES = dict(structured3d=0.46, realsee=0.46, real=0.08)
     REAL_SOURCE = 'real'
 
     def __init__(self,
         path,                           # ingest 출력 디렉토리
         manifest        = 'manifest.csv',
         shares          = None,         # 소스별 목표 비중
-        real_yaw_bins   = 12,           # 실사 HDR의 yaw 가상 항목 수
+        yaw_augment     = True,         # 이미지마다 임의 yaw. 보간 없는 원형 이동이라 휘도가 그대로다
         exposure_prob   = 0.5,          # 실사 HDR 노출 증강 확률
         exposure_range  = (0.5, 2.0),   # 실사 HDR 노출 증강 범위 (log-uniform)
         resolution      = None,
         target_height   = 512,
         target_width    = 1024,
-        use_tilt_augment = True,
-        tilt_prob       = 0.5,
+        use_tilt_augment = False,
+        tilt_prob       = 0.0,
         **super_kwargs,
     ):
         if not os.path.isdir(path):
@@ -449,26 +449,25 @@ class HDRMixedDataset(HDRPhysicalDataset):
 
         self._path = path
         self._init_augment(target_height, target_width, use_tilt_augment, tilt_prob)
-        self.real_yaw_bins = real_yaw_bins
+        self.yaw_augment = yaw_augment
         self.exposure_prob = exposure_prob
         self.exposure_range = exposure_range
 
         shares = dict(self.DEFAULT_SHARES if shares is None else shares)
-        self._entries = [] # (relpath, source, gain, yaw_bin)
+        self._entries = [] # (relpath, source, gain)
         with open(manifest_path, 'rt', newline='') as f:
             for row in csv.DictReader(f):
                 source = row['source']
                 if source not in shares:
                     raise IOError(f'manifest에 알 수 없는 소스가 있습니다: {source}')
-                bins = real_yaw_bins if source == self.REAL_SOURCE else 1
-                self._entries += [(row['relpath'], source, float(row['gain']), yaw_bin) for yaw_bin in range(bins)]
+                self._entries.append((row['relpath'], source, float(row['gain'])))
         if len(self._entries) == 0:
             raise IOError('manifest가 비어 있습니다')
 
         present = {entry[1] for entry in self._entries}
-        missing = set(shares) - present
+        missing = sorted(source for source, share in shares.items() if share > 0 and source not in present)
         if missing:
-            warnings.warn(f'소스가 없어 비중을 재정규화합니다: {sorted(missing)}')
+            raise IOError(f'manifest에 없는 소스가 있습니다: {missing}. 일부러 뺐다면 --shares에 남은 소스의 비중만 적으세요.')
         total = sum(shares[source] for source in present)
         self._shares = {source: shares[source] / total for source in present}
 
@@ -477,11 +476,12 @@ class HDRMixedDataset(HDRPhysicalDataset):
         Dataset.__init__(self, name=name, raw_shape=raw_shape, **super_kwargs)
 
     def _load_raw_image(self, raw_idx):
-        relpath, source, gain, yaw_bin = self._entries[raw_idx]
+        relpath, source, gain = self._entries[raw_idx]
         image_hdr = self._read_image(relpath) * gain
+        rng = self._rng()
+        if self.yaw_augment:
+            image_hdr = np.roll(image_hdr, int(rng.integers(image_hdr.shape[1])), axis=1)
         if source == self.REAL_SOURCE:
-            image_hdr = np.roll(image_hdr, yaw_bin * image_hdr.shape[1] // self.real_yaw_bins, axis=1)
-            rng = self._rng()
             if rng.random() < self.exposure_prob:
                 lo, hi = self.exposure_range
                 image_hdr = image_hdr * float(np.exp(rng.uniform(np.log(lo), np.log(hi))))
@@ -516,9 +516,11 @@ class InversionPairDataset(HDRPhysicalDataset):
 
     __getitem__은 (img_d, label, dict(w, log_s, img, valid, valid_d))를 반환합니다.
     - img, valid: L_phys용. yaw_px만 적용하고 틸트와 반전은 적용하지 않습니다.
-    - img_d, valid_d: 판별자용. xflip과 틸트를 적용합니다. Stage 1 G가 기울어진 장면도 생성하므로
-      판별자가 기울기로 가짜를 구분하지 못하게 하기 위함입니다.
-    - valid는 바닥 결손을 제외하고 2픽셀 침식한 마스크입니다.
+    - img_d, valid_d: 판별자용. xflip을 적용합니다. tilt_prob > 0이면 틸트도 적용합니다.
+      Stage 1을 틸트로 학습했을 때만 켭니다. 그때는 G가 기울어진 장면도 생성하므로 판별자가
+      기울기로 가짜를 구분하지 못하게 해야 합니다.
+    - valid와 valid_d는 바닥 결손을 제외하고 2픽셀 침식한 마스크입니다. 결손과 맞닿은 줄은 축소할 때 0과 섞여 거의
+      검으므로, 침식하지 않으면 판별자가 그 줄만 보고 진짜와 가짜를 구분할 수 있습니다.
     """
     def __init__(self,
         path,
@@ -526,7 +528,7 @@ class InversionPairDataset(HDRPhysicalDataset):
         split_json  = None,
         split       = 'train',
         drop_worst  = 0.0,      # L_phys가 큰 쌍을 이 비율만큼 제외
-        tilt_prob   = 0.5,
+        tilt_prob   = 0.0,
         exposure_align = True,  # False면 log_s를 0으로 공급 (G가 절대 휘도를 직접 출력)
         **super_kwargs,
     ):
@@ -556,7 +558,7 @@ class InversionPairDataset(HDRPhysicalDataset):
             img = np.roll(img, int(self._pair_yaw[k]), axis=1)
         valid = presence_mask(img)
 
-        stack = np.concatenate([img, presence_mask(img, erode=0)[..., None]], axis=2)
+        stack = np.concatenate([img, valid[..., None]], axis=2)
         if self._xflip[idx]:
             stack = stack[:, ::-1].copy()
         if self.use_tilt_augment:

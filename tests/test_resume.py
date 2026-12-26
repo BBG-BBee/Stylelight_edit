@@ -83,8 +83,13 @@ def test_resume_restores_progress_weights_and_optimizer(run_loop):
     assert nimg2 == 32 and g_steps2 > g_steps and d_steps2 > d_steps
 
     with open(os.path.join(second, 'stats.jsonl')) as f:
-        kimg = [json.loads(line)['Progress/kimg']['mean'] for line in f]
-    assert min(kimg) > 0.016
+        stats = [json.loads(line) for line in f]
+    assert min(line['Progress/kimg']['mean'] for line in stats) > 0.016
+
+    # 재개 직후 틱에 실행되지 않은 정규화 단계(Dreg)는 시간을 보고하지 않고, 실행된 단계는 보고합니다.
+    assert stats[0]['Timing/Dreg']['num'] == 0
+    if torch.cuda.is_available():
+        assert stats[0]['Timing/Gmain']['num'] == 1 and stats[0]['Timing/Gmain']['mean'] > 0
 
 
 def test_resume_ignores_state_from_other_snapshot(run_loop, capfd):

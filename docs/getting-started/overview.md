@@ -8,9 +8,8 @@
 
 > **초록:** 본 논문은 LDR(Low-Dynamic-Range) 카메라로 촬영된 단일 제한된 시야각(FOV) 이미지로부터 HDR(High-Dynamic-Range) 실내 파노라마 조명을 생성하는 새로운 조명 추정 및 편집 프레임워크를 제안합니다.
 
-**저자**: Guangcong Wang, Yinuo Yang, Chen Change Loy, Ziwei Liu
-**소속**: S-Lab, Nanyang Technological University
-
+- **저자**: Guangcong Wang, Yinuo Yang, Chen Change Loy, Ziwei Liu
+- **소속**: S-Lab, Nanyang Technological University
 - [프로젝트 페이지](https://style-light.github.io/)
 - [YouTube](https://www.youtube.com/watch?v=sHeWK1MSPg4)
 - [arXiv](https://arxiv.org/abs/2207.14811)
@@ -19,20 +18,20 @@
 
 ## 현재 프로젝트: 물리적 정합성 기반 HDR 파노라마 생성
 
-본 프로젝트는 StyleLight 아키텍처를 기반으로, **23mm 렌즈(변경 가능)의 단일 NFoV HDR 이미지**로부터 **360° HDR 파노라마를 추정**하고 전방 **180°를 원형어안 HDR**로 출력합니다. 입력 영역은 측정값을 따르고, 입력 밖은 모델 예측입니다.
+본 프로젝트는 StyleLight 아키텍처를 기반으로, HDR 사진 한 장(풀프레임 환산 23mm, 가로 4:3)으로 **360° HDR 파노라마를 추정**하고 전방 **180°를 원형어안 HDR**로 출력합니다. 렌즈의 초점거리는 바꿀 수 있습니다. 입력 영역은 측정값을 따르고, 입력 밖은 모델 예측입니다.
 
 ### 핵심 목표
 
 | 목표 | 설명 |
 |------|------|
 | **DGP 정합성** | 주광 눈부심 확률(DGP) 계산에 필요한 휘도(cd/m²) 정합성 향상 |
-| **전이 구간 복원** | 300~1000 cd/m² 구간의 휘도 복원 |
-| **수직 조도 정확도** | Ev 오차율 10% 이내 목표 (기준 오차 중앙값 34.5~38.9%). 입력 밖 Ev는 보장되지 않습니다 |
+| **전이 구간 복원** | 300~1,000 cd/m² 구간의 휘도 복원 |
+| **수직 조도 정확도** | Ev 오차율 10% 미만 목표. 구조 정보 없이 추정한 기준 오차는 중앙값 32.5~38.2%입니다. 입력 밖 Ev는 보장되지 않습니다 |
 
 ### 주요 기술
 
 - **2-Stage 학습**: 합성 pseudo-HDR + 실사 HDR(구조) → Laval(물리 보정)
-- **노출 정렬**: 입력 측정값 기준 이미지별 스케일 `s × G(w)`
+- **노출 정렬**: 모델 출력에 입력 측정값으로 구한 이미지별 배율을 곱함 (`s × G(w)`)
 - **S2R-Adapter**: 2-브랜치 도메인 적응 구조
 - **DTAM**: 이중 임계값 적응형 마스킹
 - **Full FP32**: 높은 동적 범위를 위한 정밀도 유지
@@ -50,7 +49,7 @@
 ### 하드웨어
 
 - 본 학습: NVIDIA RTX 5090 (32GB) 클라우드
-- 스모크: RTX 4070 Laptop (8GB)에서 소형 해상도로 검증했습니다. 512×1024 G/D 1스텝은 통과했으며 본 학습용은 아닙니다.
+- 동작 확인: RTX 4070 Laptop (8GB). 소형 해상도로 전 경로를 확인했고, 512×1024 학습은 1스텝만 확인했습니다.
 
 ---
 
@@ -59,6 +58,8 @@
 ### 1. 환경 설정
 
 ```bash
+git clone https://github.com/BBG-BBee/Stylelight_edit.git
+cd Stylelight_edit
 conda create -n stylelight_cu128 python=3.10
 conda activate stylelight_cu128
 pip install torch==2.7.1+cu128 torchvision==0.22.1+cu128 --index-url https://download.pytorch.org/whl/cu128

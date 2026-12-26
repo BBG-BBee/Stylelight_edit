@@ -60,7 +60,7 @@ def run_tta(G, target, mask, *, augmentations=None, inv_steps=200, tune_steps=10
     teacher = None
     for aug in augmentations:
         aug_mask = aug.transform(mask) if isinstance(aug, FlipAug) else mask
-        result = w_projector.project(G, aug.transform(target), aug_mask, num_steps=inv_steps, w_stats=w_stats, lambda_struct=lambda_struct, w_radius=w_radius, device=device)
+        result = w_projector.project(G, aug.transform(target), aug_mask, num_steps=inv_steps, w_stats=w_stats, lambda_struct=lambda_struct, struct_crop=True, w_radius=w_radius, device=device)
         with torch.no_grad():
             pano = G.synthesis(result.w.repeat([1, G.num_ws, 1]), noise_mode='const') * torch.exp(result.log_s).view(-1, 1, 1, 1)
         outputs.append(hdr_to_log_domain(aug.transform_back(pano)))

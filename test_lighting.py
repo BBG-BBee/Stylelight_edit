@@ -12,7 +12,6 @@ setup_cuda_environment(verbose=True)  # False는 환경 설정 메시지 최소�
 
 from PTI_utils import hyperparameters
 from training.coaches.my_coach import MyCoach
-from utils.hdr_utils import focal_to_vfov
 
 
 def run():
@@ -22,12 +21,10 @@ def run():
     # 대화형 초점거리 입력
     focal_input = input('렌즈 초점거리 입력 (mm, 풀프레임 환산, 기본값 23): ').strip()
     focal_mm = float(focal_input) if focal_input else 23.0
-    vfov = focal_to_vfov(focal_mm)
-    print(f'[FOV] {focal_mm}mm → vFOV={vfov:.1f}°')
 
     root_path = './before_image/'
     dataloader = sorted(glob.glob(root_path + '*exr') + glob.glob(root_path + '*hdr'))
-    MyCoach(dataloader, vfov=vfov).train()
+    MyCoach(dataloader, focal_mm=focal_mm).train()
 
 
 if __name__ == '__main__':

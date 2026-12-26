@@ -2,24 +2,28 @@
 Stage 1 혼합 데이터 준비 도구
 
 작업 순서:
-    1. select-realsee, select-structured3d: 변환 대상 선별 (CSV)
-    2. extract-realsee: 선별한 Realsee3D JPG 추출
-    3. 사용자가 LDR을 pseudo-HDR로 변환해 raw/ 아래에 둔다
-    4. ingest: 검증, 512×1024 리사이즈, 스케일 산출, manifest.csv 생성
+    1. select-realsee, select-structured3d: 후보 선별 (candidates/ CSV)
+    2. extract-realsee: 후보 Realsee3D JPG 추출
+    3. select-highlight: 후보 중 위쪽에 포화된 광원이 보이는 이미지만 남겨 변환 대상 CSV 생성
+    4. 사용자가 LDR을 pseudo-HDR로 변환해 raw/ 아래에 둔다
+    5. ingest: 검증, 512×1024 리사이즈, 스케일 산출, manifest.csv 생성
 
 사용자 입력 규격 (raw/):
     raw/structured3d/<scene>__<room>.exr
     raw/realsee/<scene>__<vp>.exr
-    raw/real/<임의이름>.exr
+    raw/real/train/<이름>.exr, raw/real/val/<이름>.exr   # 하위 폴더 없이 두면 전부 학습용
     raw/conversion.json   # 소스별 모델, 커밋, 가중치 sha256, 입력 해상도, 입력 인코딩
-    선형 RGB(감마 없음), 2:1 비율, 높이 512 이상, 모델 원출력(임의 게인 없음)
+    선형 RGB(감마 없음), 2:1 비율, 높이 512 이상, 임의 게인 없음 (1.0이 LDR의 흰색)
 
 사용법:
-    python prepare_stage1.py select-realsee --zip_glob '<dir>/synthetic_scene_pack.zip.*' --out selection/realsee.csv
-    python prepare_stage1.py extract-realsee --selection selection/realsee.csv --zip_glob '<...>' --out ldr/realsee
-    python prepare_stage1.py select-structured3d --root <S3D> --out selection/structured3d.csv
+    python prepare_stage1.py select-realsee --zip_glob '<dir>/synthetic_scene_pack.zip.*' --out selection/candidates/realsee.csv
+    python prepare_stage1.py extract-realsee --selection selection/candidates/realsee.csv --zip_glob '<...>' --out ldr/realsee
+    python prepare_stage1.py select-structured3d --root <S3D> --out selection/candidates/structured3d.csv \
+        --corrupted_list data_splits/selection/structured3d_corrupted.json
+    python prepare_stage1.py select-highlight --candidates selection/candidates/realsee.csv --ldr_root ldr/realsee --out selection/realsee.csv
+    python prepare_stage1.py select-highlight --candidates selection/candidates/structured3d.csv --ldr_root <S3D> --out selection/structured3d.csv
     python prepare_stage1.py ingest --raw_root raw --selection_dir selection --laval_root <laval> \
-        --laval_split data_splits/laval_split.json --out_root stage1_root --pilot 100
+        --laval_split data_splits/laval_split.json --out_root stage1_root --pilot 100 --ldr_root ldr --structured3d_root <S3D>
 """
 
 import csv
@@ -35,6 +39,7 @@ import time
 import sys
 import zipfile
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 os.environ.setdefault('OPENCV_IO_ENABLE_OPENEXR', '1')
@@ -42,6 +47,7 @@ os.environ.setdefault('OPENCV_IO_ENABLE_OPENEXR', '1')
 import click
 import cv2
 import numpy as np
+from PIL import Image
 from tqdm import tqdm
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -50,11 +56,13 @@ from skylibs import ezexr
 from utils.hdr_utils import log_domain_resize, LUMA_REC709
 
 PSEUDO_SOURCES = ('structured3d', 'realsee')
-ALL_SOURCES = PSEUDO_SOURCES + ('real',)
+REAL_VAL = 'real_val'                       # 학습에서 뺀 실사 검증용. manifest_val.csv에만 들어간다
+REAL_SOURCES = ('real', REAL_VAL)
+ALL_SOURCES = PSEUDO_SOURCES + REAL_SOURCES
 PRESENT_THRESHOLD = 1e-6
 HIST_EDGES = np.linspace(-5.0, 7.0, 193)    # log10(Y), 1/16 decade
 REALSEE_FILE_RE = re.compile(r'^synthetic_data/(synthetic_scene_\d+)/viewpoints/([^/]+)/([^/]+)$')
-STRUCTURED3D_EXCLUDED_TYPES = {'door', 'window', 'outwall'}
+STRUCTURED3D_ROOM_TYPES = ('living room', 'bedroom', 'kitchen', 'bathroom')
 
 
 #----------------------------------------------------------------------------
@@ -284,9 +292,28 @@ def extract_realsee_from_zip(selection: str, zip_glob: str, out: str) -> int:
 
 
 #----------------------------------------------------------------------------
-# Structured3D 선별: 방 유형 균등 샘플링
+# Structured3D 선별: 집마다 방 유형별 대표 1장
 
-def scan_structured3d(root: str, config: str = 'full', lighting: str = 'rawlight', scene_limit: int = None):
+def load_corrupted_list(path: str) -> set:
+    """손상 이미지 경로의 JSON 배열을 읽어 Structured3D 루트 기준 상대 경로(scene_...)로 맞춥니다."""
+    with open(path, 'rt') as f:
+        return {entry[entry.index('scene_'):] for entry in json.load(f)}
+
+
+def is_readable_png(path: str) -> bool:
+    """CRC까지 확인하며 끝까지 디코딩되는지 검사합니다."""
+    try:
+        with Image.open(path) as image:
+            image.verify()
+        with Image.open(path) as image:
+            image.load()
+    except Exception:
+        return False
+    return True
+
+
+def scan_structured3d(root: str, config: str = 'full', lighting: str = 'rawlight', scene_limit: int = None,
+                      room_types: tuple = STRUCTURED3D_ROOM_TYPES, corrupted: set = frozenset()):
     """
     Returns:
         items: (stem, scene, room, type, relpath) 목록
@@ -312,9 +339,10 @@ def scan_structured3d(root: str, config: str = 'full', lighting: str = 'rawlight
             if room_type is None:
                 continue
             mapped += 1
-            if room_type in STRUCTURED3D_EXCLUDED_TYPES:
+            relpath = image.relative_to(root).as_posix()
+            if room_type not in room_types or relpath in corrupted:
                 continue
-            items.append((f'{scene_dir.name}__{room_dir.name}', scene_dir.name, room_dir.name, room_type, str(image.relative_to(root))))
+            items.append((f'{scene_dir.name}__{room_dir.name}', scene_dir.name, room_dir.name, room_type, relpath))
     return items, mapped, total
 
 
@@ -336,34 +364,111 @@ def water_fill(counts: dict, target: int) -> dict:
     return quota
 
 
-def select_structured3d_items(items: list, target: int, seed: int = 0) -> list:
-    """방 유형 균등 샘플링. 유형 안에서는 씬을 돌아가며 뽑아 한 씬에 몰리지 않게 합니다."""
-    by_type = {}
-    for item in items:
-        by_type.setdefault(item[3], {}).setdefault(item[1], []).append(item)
-    quota = water_fill({t: sum(len(v) for v in scenes.values()) for t, scenes in by_type.items()}, target)
+def select_structured3d_items(items: list, target: int, seed: int = 0, is_valid=None) -> list:
+    """
+    집(scene)마다 방 유형별 대표를 1장씩 고릅니다.
+
+    같은 유형의 방이 여럿이면 임의로 고르고, is_valid(item)이 거짓이면 같은 집의 다른 방으로 바꿉니다.
+    대표가 target보다 많으면 유형이 고르게 남도록 줄입니다. 적으면 있는 만큼만 돌려줍니다.
+    """
     rng = np.random.default_rng(seed)
+    groups = {}
+    for item in sorted(items):
+        groups.setdefault((item[3], item[1]), []).append(item)
+    by_type = {}
+    for (room_type, _scene), candidates in tqdm(sorted(groups.items()), desc='structured3d', disable=is_valid is None):
+        for i in rng.permutation(len(candidates)):
+            if is_valid is None or is_valid(candidates[i]):
+                by_type.setdefault(room_type, []).append(tuple(candidates[i]))
+                break
+    quota = water_fill({room_type: len(group) for room_type, group in by_type.items()}, target)
     selected = []
-    for room_type in sorted(by_type):
-        scenes = by_type[room_type]
-        scene_names = sorted(scenes)
-        rng.shuffle(scene_names)
-        queues = [list(scenes[name]) for name in scene_names]
-        for queue in queues:
-            rng.shuffle(queue)
-        taken = 0
-        depth = 0
-        while taken < quota[room_type]:
-            for queue in queues:
-                if depth < len(queue) and taken < quota[room_type]:
-                    selected.append(tuple(queue[depth]))
-                    taken += 1
-            depth += 1
+    for room_type, group in sorted(by_type.items()):
+        selected += [group[i] for i in rng.permutation(len(group))[:quota[room_type]]]
     return sorted(selected)
 
 
 #----------------------------------------------------------------------------
+# 광원이 보이는 이미지만 남기기
+
+SATURATED_LINEAR = 0.95     # 선형 값. sRGB 8비트로 약 249
+
+
+def upper_saturation(path: str) -> float:
+    """
+    위쪽 반구에서 포화된 영역이 전체 구면에서 차지하는 비율 (입체각 기준).
+
+    변환기는 포화된 곳만 고휘도로 복원하므로, 이 값이 0에 가까우면 변환해도 강한 광원이 생기지 않습니다.
+    아래쪽은 흰 천이나 바닥 반사가 섞이므로 세지 않습니다. 변환 해상도인 1024×512에서 잽니다.
+    """
+    image = read_ldr(path).astype(np.float32)
+    if image.shape[:2] != (512, 1024):
+        image = cv2.resize(image, (1024, 512))
+    threshold = (1.055 * SATURATED_LINEAR ** (1 / 2.4) - 0.055) * 255.0
+    edges = np.cos(np.linspace(0, np.pi, 513))
+    row_weight = (edges[:-1] - edges[1:]) / 2 / 1024
+    return float(((image[:256].max(axis=2) >= threshold).sum(axis=1) * row_weight[:256]).sum())
+
+
+def select_highlight_rows(candidates: str, ldr_root: str, min_sat: float, workers: int = 8) -> tuple:
+    """
+    후보 CSV에 sat_up 열을 채우고 min_sat 이상인 행만 고릅니다. sat_up이 이미 있으면 이미지를 다시 읽지 않습니다.
+
+    Returns:
+        rows: sat_up을 채운 후보 전체
+        kept: 남긴 행
+    """
+    with open(candidates, 'rt', newline='') as f:
+        rows = list(csv.DictReader(f))
+    todo = [row for row in rows if not row.get('sat_up')]
+    if todo:
+        if not ldr_root:
+            raise click.UsageError('sat_up 열이 없는 후보가 있어 --ldr_root가 필요합니다')
+        paths = [os.path.join(ldr_root, row['relpath'] if 'relpath' in row else row['stem'] + '.jpg') for row in todo]
+        with ThreadPoolExecutor(workers) as pool:
+            for row, value in zip(todo, tqdm(pool.map(upper_saturation, paths), total=len(paths), desc='sat_up', mininterval=10)):
+                row['sat_up'] = f'{value:.7f}'
+    return rows, [row for row in rows if float(row['sat_up']) >= min_sat]
+
+
+def write_rows(path: str, rows: list) -> None:
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path + '.tmp', 'wt', newline='') as f:
+        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+    os.replace(path + '.tmp', path)
+
+
+#----------------------------------------------------------------------------
 # ingest: 변환 결과 검증과 manifest 생성
+
+def read_exr(path: str, retries: int = 4) -> np.ndarray:
+    """
+    EXR을 읽습니다. 실패하면 기다렸다가 다시 읽습니다.
+
+    WSL의 /mnt 읽기는 메모리가 부족하면 잠깐 실패합니다. OpenEXR은 원인(errno)을 알려 주지 않으므로 OSError면 모두 다시 읽습니다.
+    """
+    for attempt in range(retries):
+        try:
+            return ezexr.imread(str(path))
+        except OSError:
+            if attempt == retries - 1 or not os.path.isfile(path):
+                raise
+            time.sleep(2 ** attempt)
+
+
+def read_ldr(path: str, retries: int = 4) -> np.ndarray:
+    """8비트 이미지를 BGR로 읽습니다. cv2는 실패하면 예외 없이 None을 돌려주므로, None이면 기다렸다가 다시 읽습니다."""
+    for attempt in range(retries):
+        image = cv2.imread(str(path), cv2.IMREAD_COLOR)
+        if image is not None:
+            return image
+        if attempt == retries - 1 or not os.path.isfile(path):
+            break
+        time.sleep(2 ** attempt)
+    raise click.ClickException(f'이미지를 읽지 못했습니다: {path}')
+
 
 def luminance_of(rgb: np.ndarray) -> np.ndarray:
     return rgb @ np.array(LUMA_REC709, dtype=np.float32)
@@ -420,7 +525,7 @@ def laval_reference(laval_root: str, laval_split: str, cache_path: str = None) -
         names = json.load(f)['train']
     medians, frac300, frac1000, p999 = [], [], [], []
     for name in tqdm(names, desc='Laval reference'):
-        stats = image_stats(ezexr.imread(os.path.join(laval_root, name))[..., :3])
+        stats = image_stats(read_exr(os.path.join(laval_root, name))[..., :3])
         medians.append(stats['median'])
         frac300.append(fraction_above(stats, 300.0))
         frac1000.append(fraction_above(stats, 1000.0))
@@ -440,15 +545,31 @@ def _load_cache(path: str) -> dict:
     if os.path.isfile(path):
         with open(path, 'rt') as f:
             for line in f:
-                row = json.loads(line)
+                try:
+                    row = json.loads(line)
+                except json.JSONDecodeError:
+                    continue  # 강제 종료로 잘린 줄. 그 이미지만 다시 처리한다
                 cache[row['relpath']] = row
     return cache
 
 
+def _raw_signature(path: Path, res: int) -> list:
+    """원본 파일이나 --res가 바뀌면 달라지는 값입니다."""
+    stat = path.stat()
+    return [stat.st_size, stat.st_mtime_ns, res]
+
+
+def _is_reusable(row: dict, path: Path, res: int, out_root: str) -> bool:
+    """캐시 행을 그대로 써도 되는지 봅니다. 저장된 파일의 크기도 비교해, 쓰다가 끊긴 파일은 다시 만듭니다."""
+    target = os.path.join(out_root, row['relpath'])
+    return row.get('raw') == _raw_signature(path, res) and os.path.isfile(target) and os.path.getsize(target) == row.get('bytes')
+
+
 def _ingest_file(path: Path, source: str, out_root: str, res: int):
     """파일 하나를 검증하고 512×1024로 저장합니다. 거부 사유가 있으면 (None, 사유)를 반환합니다."""
+    signature = _raw_signature(path, res)
     try:
-        data = ezexr.imread(str(path))
+        data = read_exr(path)
     except Exception as err:
         return None, f'읽기 실패 또는 RGB 채널 없음: {err}'
     if data.ndim != 3 or data.shape[2] < 3:
@@ -476,7 +597,8 @@ def _ingest_file(path: Path, source: str, out_root: str, res: int):
 
     lum = luminance_of(rgb)
     row = image_stats(rgb)
-    row.update(relpath=relpath, source=source, stem=path.stem, seam=seam_ratio(lum), floor_hole=has_floor_hole(lum))
+    row.update(relpath=relpath, source=source, stem=path.stem, seam=seam_ratio(lum), floor_hole=has_floor_hole(lum),
+               raw=signature, bytes=os.path.getsize(target))
     return row, None
 
 
@@ -491,21 +613,27 @@ def compute_gains(rows: list, anchor: float) -> dict:
                 if row['source'] == source:
                     gains[row['relpath']] = gain
     for row in rows:
-        if row['source'] == 'real':
+        if row['source'] in REAL_SOURCES:
             gains[row['relpath']] = anchor / row['median']
     return gains
 
 
-def _gamma_slope(rows: list, raw_ldr_root: str, source: str, out_root: str, max_images: int = 50):
-    """중간조에서 log(HDR) 대 log(선형화한 LDR)의 기울기. 선형 출력이면 1, 감마 인코딩이면 0.45 근처입니다."""
+def _gamma_slope(rows: list, source: str, out_root: str, raw_ldr_root: str = None, ldr_paths: dict = None, max_images: int = 50):
+    """
+    중간조에서 log(HDR) 대 log(선형화한 LDR)의 기울기. 선형 출력이면 1, 감마 인코딩이면 0.45 근처입니다.
+
+    LDR은 <raw_ldr_root>/<source>/<stem>.jpg|png에서 먼저 찾고, 없으면 ldr_paths[stem]을 씁니다.
+    """
     slopes = []
     for row in [r for r in rows if r['source'] == source][:max_images]:
-        candidates = [os.path.join(raw_ldr_root, source, row['stem'] + ext) for ext in ('.jpg', '.png')]
+        candidates = [os.path.join(raw_ldr_root, source, row['stem'] + ext) for ext in ('.jpg', '.png')] if raw_ldr_root else []
+        if ldr_paths and row['stem'] in ldr_paths:
+            candidates.append(ldr_paths[row['stem']])
         ldr_path = next((p for p in candidates if os.path.isfile(p)), None)
         if ldr_path is None:
             continue
-        hdr = luminance_of(ezexr.imread(os.path.join(out_root, row['relpath']))[..., :3])
-        ldr = cv2.imread(ldr_path, cv2.IMREAD_COLOR)[..., ::-1].astype(np.float32) / 255.0
+        hdr = luminance_of(read_exr(os.path.join(out_root, row['relpath']))[..., :3])
+        ldr = read_ldr(ldr_path)[..., ::-1].astype(np.float32) / 255.0
         ldr = cv2.resize(ldr, (hdr.shape[1], hdr.shape[0]), interpolation=cv2.INTER_AREA)
         linear = np.where(ldr <= 0.04045, ldr / 12.92, ((ldr + 0.055) / 1.055) ** 2.4)
         y = luminance_of(linear)
@@ -520,6 +648,10 @@ def evaluate_gates(rows: list, gains: dict, reference: dict, selections: dict, r
     """
     소스 게이트를 평가합니다. 실패하면 사용자가 내용을 보고 판단해야 합니다 (--force로 통과).
 
+    Args:
+        selections: 소스별 선별 stem. 비어 있으면 선별과 비교하지 않습니다.
+        raw_stems: 소스별로 raw/에 있는 stem
+
     Returns:
         gates: 실패 메시지 목록
         table: 소스별 요약
@@ -528,6 +660,17 @@ def evaluate_gates(rows: list, gains: dict, reference: dict, selections: dict, r
     table = {}
     for source in ALL_SOURCES:
         source_rows = [row for row in rows if row['source'] == source]
+        stems = raw_stems[source]
+        selected = selections.get(source)
+        if selected is not None:
+            extra = stems - selected
+            missing = selected - stems
+            if extra:
+                gates.append(f'{source}: 선별에 없는 파일 {len(extra)}개 (예: {sorted(extra)[:3]})')
+            if missing and (not pilot or not stems):
+                gates.append(f'{source}: 선별했지만 없는 파일 {len(missing)}개 (예: {sorted(missing)[:3]})')
+        elif not stems and source != REAL_VAL:
+            gates.append(f'{source}: 파일이 하나도 없습니다')
         if not source_rows:
             continue
         adjusted300 = [fraction_above(row, 300.0 / gains[row['relpath']]) for row in source_rows]
@@ -537,7 +680,7 @@ def evaluate_gates(rows: list, gains: dict, reference: dict, selections: dict, r
         medians = [row['median'] * gains[row['relpath']] for row in source_rows]
         summary = dict(count=len(source_rows), median_p10=float(np.percentile(medians, 10)), median_p50=float(np.median(medians)), median_p90=float(np.percentile(medians, 90)),
                        frac300=float(np.median(adjusted300)), frac1000=float(np.median(adjusted1000)), seam_bad=seam_bad, floor_hole=hole, gamma_slope=slopes.get(source))
-        if source != 'real':
+        if source in PSEUDO_SOURCES:
             summary['gain'] = gains[source_rows[0]['relpath']]
         table[source] = summary
 
@@ -555,16 +698,33 @@ def evaluate_gates(rows: list, gains: dict, reference: dict, selections: dict, r
             slope = slopes.get(source)
             if slope is not None and abs(slope - 1.0) > 0.15:
                 gates.append(f'{source}: 중간조 log-log 기울기가 {slope:.2f}입니다 (0.45 근처면 감마 인코딩 의심)')
-            selected = selections.get(source)
-            if selected is not None:
-                stems = raw_stems[source]
-                extra = stems - selected
-                missing = selected - stems
-                if extra:
-                    gates.append(f'{source}: 선별에 없는 파일 {len(extra)}개 (예: {sorted(extra)[:3]})')
-                if missing and not pilot:
-                    gates.append(f'{source}: 선별했지만 없는 파일 {len(missing)}개 (예: {sorted(missing)[:3]})')
     return gates, table
+
+
+def load_selections(selection_dir: str, structured3d_root: str = None) -> tuple:
+    """
+    선별 CSV를 읽습니다. 하나라도 없으면 누락 검사를 할 수 없으므로 멈춥니다.
+
+    Returns:
+        selections: 소스별 stem 집합. 실사는 split 열에 따라 real과 real_val로 나눕니다.
+        ldr_paths: 소스별 {stem: 원본 LDR 경로}. structured3d_root를 준 경우에만 채웁니다.
+    """
+    rows = {}
+    paths = {name: os.path.join(selection_dir, f'{name}.csv') for name in PSEUDO_SOURCES + ('real',)}
+    absent = [path for path in paths.values() if not os.path.isfile(path)]
+    if absent:
+        raise click.ClickException(f'선별 CSV가 없습니다. --selection_dir를 확인하세요: {absent}')
+    for name, path in paths.items():
+        with open(path, 'rt', newline='') as f:
+            rows[name] = list(csv.DictReader(f))
+    selections = {source: {row['stem'] for row in rows[source]} for source in PSEUDO_SOURCES}
+    selections['real'] = {row['stem'] for row in rows['real'] if row['split'] == 'train'}
+    selections[REAL_VAL] = {row['stem'] for row in rows['real'] if row['split'] == 'val'}
+
+    ldr_paths = {}
+    if structured3d_root and rows['structured3d'] and 'relpath' in rows['structured3d'][0]:
+        ldr_paths['structured3d'] = {row['stem']: os.path.join(structured3d_root, row['relpath']) for row in rows['structured3d']}
+    return selections, ldr_paths
 
 
 def write_contact_sheet(rows: list, gains: dict, out_root: str, source: str, columns: int = 6, tiles: int = 24) -> None:
@@ -576,7 +736,7 @@ def write_contact_sheet(rows: list, gains: dict, out_root: str, source: str, col
     picks = source_rows[::max(1, len(source_rows) // tiles)][:tiles]
     images = []
     for row in picks:
-        rgb = ezexr.imread(os.path.join(out_root, row['relpath']))[..., :3] * gains[row['relpath']]
+        rgb = read_exr(os.path.join(out_root, row['relpath']))[..., :3] * gains[row['relpath']]
         rgb = cv2.resize(rgb.astype(np.float32), (256, 128), interpolation=cv2.INTER_AREA)
         tensor = torch.from_numpy(rgb.transpose(2, 0, 1)[None].copy())
         images.append(hdr_to_uint8(tensor)[0].numpy().transpose(1, 2, 0))
@@ -586,12 +746,50 @@ def write_contact_sheet(rows: list, gains: dict, out_root: str, source: str, col
     cv2.imwrite(os.path.join(out_root, f'contact_{source}.png'), grid[..., ::-1])
 
 
+def list_raw_files(raw_root: str, source: str) -> list:
+    """소스별 EXR 목록. raw/real에 train/ 또는 val/이 있으면 각각 real과 real_val로 읽습니다."""
+    root = Path(raw_root)
+    source_dir = root / source
+    if source in REAL_SOURCES:
+        real_dir = root / 'real'
+        flat = [p for p in real_dir.glob('*') if p.suffix.lower() == '.exr'] if real_dir.is_dir() else []
+        if (real_dir / 'train').is_dir() or (real_dir / 'val').is_dir():
+            if flat:
+                raise click.ClickException(f'{real_dir}에 train/val 폴더와 EXR 파일이 섞여 있습니다. 파일을 한쪽 폴더로 옮기세요.')
+            source_dir = real_dir / ('val' if source == REAL_VAL else 'train')
+        else:
+            return sorted(flat) if source == 'real' else []
+    return sorted(p for p in source_dir.glob('*') if p.suffix.lower() == '.exr') if source_dir.is_dir() else []
+
+
+def write_manifest(path: str, rows: list, gains: dict) -> None:
+    with open(path, 'wt', newline='') as f:
+        writer = csv.DictWriter(f, fieldnames=['relpath', 'source', 'gain', 'median', 'p99', 'p999', 'max', 'frac300', 'frac1000'])
+        writer.writeheader()
+        for row in rows:
+            gain = gains[row['relpath']]
+            writer.writerow(dict(relpath=row['relpath'], source=row['source'], gain=gain, median=row['median'], p99=quantile_of(row, 0.99), p999=quantile_of(row, 0.999),
+                                 max=row['max'], frac300=fraction_above(row, 300.0 / gain), frac1000=fraction_above(row, 1000.0 / gain)))
+
+
 def ingest_dataset(raw_root: str, selection_dir: str, laval_root: str, laval_split: str, out_root: str,
-                   res: int = 512, pilot: int = None, ldr_root: str = None, force: bool = False, seed: int = 0):
+                   res: int = 512, pilot: int = None, ldr_root: str = None, force: bool = False, seed: int = 0,
+                   structured3d_root: str = None):
     """
+    Args:
+        structured3d_root: 주면 Structured3D 선별 CSV의 relpath로 원본 PNG를 찾아 감마 검사에 씁니다.
+
     Returns:
         dict(gates, table, reference, rejected, manifest): manifest는 게이트 통과 또는 force일 때 경로이고, 아니면 None
     """
+    selections, ldr_paths = {}, {}
+    if selection_dir:
+        selections, ldr_paths = load_selections(selection_dir, structured3d_root)
+    else:
+        print('--selection_dir가 없어 선별 목록과 비교하지 않습니다')
+    raw_files = {source: list_raw_files(raw_root, source) for source in ALL_SOURCES}
+    print('raw 파일: ' + ', '.join(f'{source} {len(files)}장' for source, files in raw_files.items()))
+
     os.makedirs(out_root, exist_ok=True)
     reference = laval_reference(laval_root, laval_split, os.path.join(out_root, 'laval_reference.json'))
     print(f"앵커(Laval train 이미지별 휘도 중앙값의 중앙값): {reference['anchor']:.3f} cd/m²")
@@ -599,32 +797,22 @@ def ingest_dataset(raw_root: str, selection_dir: str, laval_root: str, laval_spl
     conversion = {}
     conversion_path = os.path.join(raw_root, 'conversion.json')
     if os.path.isfile(conversion_path):
-        with open(conversion_path, 'rt') as f:
+        with open(conversion_path, 'rt', encoding='utf-8-sig') as f:  # 메모장으로 저장하면 앞에 BOM이 붙을 수 있다
             conversion = json.load(f)
-
-    selections = {}
-    for source in PSEUDO_SOURCES:
-        selection_path = os.path.join(selection_dir, f'{source}.csv') if selection_dir else None
-        if selection_path and os.path.isfile(selection_path):
-            with open(selection_path, 'rt', newline='') as f:
-                selections[source] = {row['stem'] for row in csv.DictReader(f)}
 
     rng = np.random.default_rng(seed)
     cache_path = os.path.join(out_root, 'ingest_cache.jsonl')
     cache = _load_cache(cache_path)
     rows = []
     rejected = []
-    raw_stems = {}
+    raw_stems = {source: {p.stem for p in files} for source, files in raw_files.items()}
     with open(cache_path, 'at') as cache_file:
-        for source in ALL_SOURCES:
-            source_dir = Path(raw_root) / source
-            files = sorted(p for p in source_dir.glob('*') if p.suffix.lower() == '.exr') if source_dir.is_dir() else []
-            raw_stems[source] = {p.stem for p in files}
+        for source, files in raw_files.items():
             if pilot is not None and len(files) > pilot:
                 files = [files[i] for i in sorted(rng.choice(len(files), size=pilot, replace=False))]
             for path in tqdm(files, desc=f'ingest {source}'):
                 relpath = f'{source}/{path.stem}.exr'
-                if relpath in cache and os.path.isfile(os.path.join(out_root, relpath)):
+                if relpath in cache and _is_reusable(cache[relpath], path, res, out_root):
                     rows.append(cache[relpath])
                     continue
                 row, reason = _ingest_file(path, source, out_root, res)
@@ -639,10 +827,15 @@ def ingest_dataset(raw_root: str, selection_dir: str, laval_root: str, laval_spl
 
     gains = compute_gains(rows, reference['anchor'])
     slopes = {}
-    if ldr_root:
+    if ldr_root or ldr_paths:
         for source in PSEUDO_SOURCES:
-            slopes[source] = _gamma_slope(rows, ldr_root, source, out_root)
+            slopes[source] = _gamma_slope(rows, source, out_root, ldr_root, ldr_paths.get(source))
+        skipped = [source for source in PSEUDO_SOURCES if slopes[source] is None and any(row['source'] == source for row in rows)]
+        if skipped:
+            print(f'감마 검사 생략 (원본 LDR을 찾지 못함): {skipped}')
     gates, table = evaluate_gates(rows, gains, reference, selections, raw_stems, conversion, pilot is not None, slopes)
+    if rejected:
+        gates.append(f'거부된 파일이 {len(rejected)}개 있습니다 (stats.json의 rejected)')
 
     for source in ALL_SOURCES:
         write_contact_sheet(rows, gains, out_root, source)
@@ -656,25 +849,32 @@ def ingest_dataset(raw_root: str, selection_dir: str, laval_root: str, laval_spl
     for source, summary in table.items():
         print(f"  {source}: {summary['count']}장, 휘도 중앙값 p10/p50/p90 {summary['median_p10']:.2f}/{summary['median_p50']:.2f}/{summary['median_p90']:.2f}, ≥300 {summary['frac300']:.5f}, ≥1000 {summary['frac1000']:.5f}")
     if rejected:
-        print(f'거부된 파일 {len(rejected)}개 (stats.json 참고). 예: {rejected[0]}')
+        print(f'거부된 파일 {len(rejected)}개 (전체 목록은 stats.json):')
+        for item in rejected[:5]:
+            print(f"  {item['file']}: {item['reason']}")
 
     manifest_path = os.path.join(out_root, 'manifest.csv')
-    if gates and not force:
-        print('\n게이트 실패. 내용을 확인한 뒤 해결하거나 --force로 통과하세요:')
+    val_path = os.path.join(out_root, 'manifest_val.csv')
+    if gates:
+        print(f'\n게이트 실패 {len(gates)}건' + (' (--force로 통과):' if force else ':'))
         for gate in gates:
             print(f'  - {gate}')
-        if os.path.isfile(manifest_path):
-            os.remove(manifest_path)
+    if gates and not force:
+        print('manifest를 만들지 않았습니다. 300, 1000 cd/m² 이상 비율만 남았을 때 --force로 통과시키세요.')
+        for stale in (manifest_path, val_path):
+            if os.path.isfile(stale):
+                os.remove(stale)
         return dict(gates=gates, table=table, reference=reference, rejected=rejected, manifest=None)
 
-    with open(manifest_path, 'wt', newline='') as f:
-        writer = csv.DictWriter(f, fieldnames=['relpath', 'source', 'gain', 'median', 'p99', 'p999', 'max', 'frac300', 'frac1000'])
-        writer.writeheader()
-        for row in rows:
-            gain = gains[row['relpath']]
-            writer.writerow(dict(relpath=row['relpath'], source=row['source'], gain=gain, median=row['median'], p99=quantile_of(row, 0.99), p999=quantile_of(row, 0.999),
-                                 max=row['max'], frac300=fraction_above(row, 300.0 / gain), frac1000=fraction_above(row, 1000.0 / gain)))
-    print(f'\nmanifest: {manifest_path} ({len(rows)}장)')
+    train_rows = [row for row in rows if row['source'] != REAL_VAL]
+    val_rows = [row for row in rows if row['source'] == REAL_VAL]
+    write_manifest(manifest_path, train_rows, gains)
+    print(f'\nmanifest: {manifest_path} ({len(train_rows)}장)')
+    if val_rows:
+        write_manifest(val_path, val_rows, gains)
+        print(f'검증용 실사 manifest: {val_path} ({len(val_rows)}장, 학습에 쓰지 않음)')
+    elif os.path.isfile(val_path):
+        os.remove(val_path)
     return dict(gates=gates, table=table, reference=reference, rejected=rejected, manifest=manifest_path)
 
 
@@ -710,12 +910,14 @@ def extract_realsee_command(selection, zip_glob, out):
 @click.option('--target', type=int, default=12000, help='선택 수 [기본값: 12000]')
 @click.option('--config', default='full', help='렌더링 구성 [기본값: full]')
 @click.option('--lighting', default='rawlight', help='조명 [기본값: rawlight]')
+@click.option('--corrupted_list', default=None, help='제외할 이미지 경로의 JSON 배열')
 @click.option('--check', is_flag=True, help='첫 10씬의 매핑률과 유형 분포만 출력')
 @click.option('--force', is_flag=True, help='매핑률이 낮아도 계속')
 @click.option('--seed', type=int, default=0)
 @click.option('--out', default=None, help='출력 CSV')
-def select_structured3d_command(root, target, config, lighting, check, force, seed, out):
-    """방 유형 균등 샘플링으로 Structured3D 파노라마를 선별합니다."""
+def select_structured3d_command(root, target, config, lighting, corrupted_list, check, force, seed, out):
+    """집마다 방 유형(거실, 침실, 주방, 욕실)별 대표 1장을 고릅니다. 읽히지 않는 PNG는 같은 집의 다른 방으로 바꿉니다."""
+    corrupted = load_corrupted_list(corrupted_list) if corrupted_list else set()
     items, mapped, total = scan_structured3d(root, config, lighting, scene_limit=10)
     rate = mapped / max(total, 1)
     print(f'첫 10씬 매핑률: {mapped}/{total} = {rate:.3f}')
@@ -729,8 +931,18 @@ def select_structured3d_command(root, target, config, lighting, check, force, se
         raise click.ClickException('매핑률이 95% 미만입니다. 데이터 구조를 확인하세요 (--force로 통과).')
     if out is None:
         raise click.UsageError('--out이 필요합니다')
-    items, mapped, total = scan_structured3d(root, config, lighting)
-    selected = select_structured3d_items(items, target, seed=seed)
+    items, mapped, total = scan_structured3d(root, config, lighting, corrupted=corrupted)
+    unreadable = []
+
+    def is_valid(item):
+        if is_readable_png(os.path.join(root, item[4])):
+            return True
+        unreadable.append(item[4])
+        return False
+
+    selected = select_structured3d_items(items, target, seed=seed, is_valid=is_valid)
+    if unreadable:
+        print(f'읽히지 않아 제외한 PNG {len(unreadable)}개. 예: {unreadable[:3]}')
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     with open(out, 'wt', newline='') as f:
         writer = csv.writer(f)
@@ -740,6 +952,28 @@ def select_structured3d_command(root, target, config, lighting, check, force, se
     for item in selected:
         types[item[3]] = types.get(item[3], 0) + 1
     print(f'전체 {total}개 중 {len(selected)}개 선택. 유형별: {dict(sorted(types.items()))}')
+    if len(selected) < target:
+        print(f'목표 {target}개보다 {target - len(selected)}개 적습니다. 집마다 유형별 1장 규칙으로 고를 수 있는 전부입니다.')
+
+
+@cli.command('select-highlight')
+@click.option('--candidates', required=True, help='select-realsee 또는 select-structured3d 출력 CSV. 계산한 sat_up 열을 여기에 저장한다')
+@click.option('--ldr_root', default=None, help='원본 LDR 폴더. CSV에 relpath가 있으면 그 경로, 없으면 <stem>.jpg를 읽는다')
+@click.option('--min_sat', type=float, default=0.0002, help='남길 최소 sat_up [기본값: 0.0002]')
+@click.option('--workers', type=int, default=8, help='읽기 스레드 수 [기본값: 8]')
+@click.option('--out', required=True, help='출력 CSV')
+def select_highlight_command(candidates, ldr_root, min_sat, workers, out):
+    """위쪽에 포화된 광원이 보이는 이미지만 남깁니다. 기준을 바꿔 다시 돌릴 때는 이미지를 읽지 않습니다."""
+    if os.path.abspath(candidates) == os.path.abspath(out):
+        raise click.UsageError('--out은 --candidates와 다른 파일이어야 합니다')
+    rows, kept = select_highlight_rows(candidates, ldr_root, min_sat, workers)
+    write_rows(candidates, rows)
+    if not kept:
+        raise click.ClickException(f'sat_up이 {min_sat} 이상인 이미지가 없습니다')
+    write_rows(out, kept)
+    print(f"후보 {len(rows)}개 중 {len(kept)}개 선택 ({len(kept) / len(rows):.1%}), 씬 {len({row['scene'] for row in rows})}개 중 {len({row['scene'] for row in kept})}개")
+    if 'type' in rows[0]:
+        print('유형별:', {t: sum(row['type'] == t for row in kept) for t in sorted({row['type'] for row in rows})})
 
 
 @cli.command('ingest')
@@ -750,11 +984,13 @@ def select_structured3d_command(root, target, config, lighting, check, force, se
 @click.option('--out_root', required=True, help='출력 루트')
 @click.option('--res', type=int, default=512, help='출력 높이 [기본값: 512]')
 @click.option('--pilot', type=int, default=None, help='소스별 N장만 처리')
-@click.option('--ldr_root', default=None, help='원본 LDR 루트 (감마 인코딩 검사용)')
-@click.option('--force', is_flag=True, help='게이트 실패에도 manifest를 만든다')
-def ingest_command(raw_root, selection_dir, laval_root, laval_split, out_root, res, pilot, ldr_root, force):
+@click.option('--ldr_root', default=None, help='원본 LDR 루트. <ldr_root>/<소스>/<stem>.jpg|png (감마 인코딩 검사용)')
+@click.option('--structured3d_root', default=None, help='Structured3D 루트. 선별 CSV의 relpath로 원본 PNG를 찾는다 (감마 인코딩 검사용)')
+@click.option('--force', is_flag=True, help='게이트에 걸려도 manifest를 만든다. 실패한 게이트가 하이라이트뿐일 때만 쓴다')
+def ingest_command(raw_root, selection_dir, laval_root, laval_split, out_root, res, pilot, ldr_root, structured3d_root, force):
     """변환 결과를 검증하고 학습용 데이터와 manifest.csv를 만듭니다."""
-    result = ingest_dataset(raw_root, selection_dir, laval_root, laval_split, out_root, res=res, pilot=pilot, ldr_root=ldr_root, force=force)
+    result = ingest_dataset(raw_root, selection_dir, laval_root, laval_split, out_root, res=res, pilot=pilot, ldr_root=ldr_root, force=force,
+                            structured3d_root=structured3d_root)
     if result['manifest'] is None:
         sys.exit(1)
 

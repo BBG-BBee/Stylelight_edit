@@ -4,6 +4,21 @@ training-runs-paper512-cyclic-new-training-128x256-ws_plus_coor2-accepted/
 # Python 캐시
 __pycache__/
 
+# 데이터와 학습, 평가 산출물
+/data/
+/stage1_root*/
+/training-runs*/
+/runs/
+/pilot*/
+/pairs*/
+/eval/
+/eval[-_]*/
+*.pkl
+*.pt
+*.npz
+*.exr
+*.hdr
+
 # mkdocs 빌드 결과물
 site/
 

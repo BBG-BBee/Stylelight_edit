@@ -20,6 +20,7 @@ import os
 import click
 import re
 import json
+import math
 import tempfile
 
 # CUDA 환경 설정
@@ -57,7 +58,7 @@ def setup_stage2_training_kwargs(
 
     # 데이터셋
     subset: int = None,
-    tilt_prob: float = 0.5,
+    tilt_prob: float = 0.0,
     exposure_align: bool = True,
     pair_drop_worst: float = 0.0,
 
@@ -95,6 +96,9 @@ def setup_stage2_training_kwargs(
     """Stage 2 학습 설정 구성"""
     args = dnnlib.EasyDict()
 
+    if gpus != 1:
+        raise UserError('다중 GPU는 지원하지 않습니다. --gpus 1로 실행하세요')
+
     # ------------------------------------------
     # 입력 검증
     # ------------------------------------------
@@ -123,9 +127,6 @@ def setup_stage2_training_kwargs(
     # ------------------------------------------
     # 일반 옵션
     # ------------------------------------------
-    assert isinstance(gpus, int) and gpus >= 1
-    if not (gpus >= 1 and gpus & (gpus - 1) == 0):
-        raise UserError('--gpus must be a power of two')
     args.num_gpus = gpus
     args.image_snapshot_ticks = snap
     args.network_snapshot_ticks = snap
@@ -198,7 +199,8 @@ def setup_stage2_training_kwargs(
     if batch is None:
         batch = max(2, 8 // gpus)
     args.batch_size = batch
-    args.batch_gpu = batch_gpu if batch_gpu is not None else min(batch // gpus, batch)
+    # 512×1024에서 8장을 한 번에 올리면 32GB를 넘으므로 4장씩 나눠 누적합니다.
+    args.batch_gpu = batch_gpu if batch_gpu is not None else math.gcd(batch, 4)
 
     args.G_opt_kwargs = dnnlib.EasyDict(
         class_name='torch.optim.Adam',
@@ -311,7 +313,7 @@ class CommaSeparatedList(click.ParamType):
 @click.option('--outdir', help='출력 디렉토리 (필수)', required=True, metavar='DIR')
 
 # 일반 옵션
-@click.option('--gpus', help='GPU 개수 [기본값: 1]', type=int, default=1, metavar='INT')
+@click.option('--gpus', help='GPU 개수. 1만 지원 [기본값: 1]', type=int, default=1, metavar='INT')
 @click.option('--snap', help='스냅샷 간격 [기본값: 25 ticks]', type=int, default=25, metavar='INT')
 @click.option('--metrics', help='메트릭 목록 또는 "none" [기본값: physval]', type=CommaSeparatedList(), default='physval')
 @click.option('--seed', help='랜덤 시드 [기본값: 0]', type=int, default=0, metavar='INT')
@@ -319,14 +321,14 @@ class CommaSeparatedList(click.ParamType):
 
 # 데이터셋
 @click.option('--subset', help='N개 항목만 사용', type=int, metavar='INT')
-@click.option('--tilt_prob', help='판별자용 실제 이미지의 기울기 증강 확률 [기본값: 0.5]', type=float, default=0.5, metavar='FLOAT')
+@click.option('--tilt_prob', help='판별자용 실제 이미지의 기울기 증강 확률. Stage 1과 같아야 합니다 [기본값: 0]', type=float, default=0.0, metavar='FLOAT')
 @click.option('--exposure_align/--no-exposure_align', help='이미지별 노출 정렬 [기본값: True]', default=True)
 @click.option('--pair_drop_worst', help='L_phys가 큰 짝을 제외할 비율 [기본값: 0]', type=float, default=0.0, metavar='FLOAT')
 
 # 학습 설정
 @click.option('--kimg', help='학습 기간 (kimg) [기본값: 1000]', type=int, default=1000, metavar='INT')
 @click.option('--batch', help='배치 크기', type=int, metavar='INT')
-@click.option('--batch-gpu', help='GPU당 마이크로배치 크기 (gradient accumulation용)', type=int, metavar='INT')
+@click.option('--batch-gpu', help='한 번에 GPU에 올리는 장수. 나머지는 나눠서 누적 [기본값: 4. --batch가 4의 배수가 아니면 최대공약수]', type=int, metavar='INT')
 @click.option('--gamma', help='R1 gamma 오버라이드', type=float, metavar='FLOAT')
 @click.option('--freezed', help='고정할 판별자 앞쪽 레이어 수 (Freeze-D) [기본값: 0]', type=int, default=0, metavar='INT')
 @click.option('--resume', help='Stage 2 스냅샷에서 재개', type=str, metavar='PKL')

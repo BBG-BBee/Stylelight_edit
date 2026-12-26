@@ -13,13 +13,13 @@ S2R-Adapter는 합성(Synthetic) 데이터로 사전학습된 모델을 실측(R
 | 특징 | 설명 |
 |------|------|
 | **2-브랜치 구조** | 공유 브랜치 + 전송 브랜치 (Transfer1 + Transfer2) |
-| **효율성** | 512×1024 기준 어댑터 260만 개, 전체의 7.9%만 학습 |
+| **효율성** | 512×1024 기준 학습 파라미터 약 260만 개 (전체의 7.9%) |
 | **스케일 조절** | 일반 모드(고정/학습) 및 TTA 모드(동적) 지원 |
 | **원본 보존** | 원본 모델 가중치 동결, 구조적 지식 유지 |
 
 ### 1.2 적용 대상
 
-S2R-Adapter는 Generator synthesis의 **affine 레이어**(`SynthesisLayer`, `ToRGBLayer`의 `FullyConnectedLayer`)에 적용됩니다. 512×1024에서 23개 모듈입니다. rank는 입출력 차원으로 제한됩니다.
+S2R-Adapter는 Generator synthesis의 **affine 레이어**(`SynthesisLayer`, `ToRGBLayer`의 `FullyConnectedLayer`)에 적용됩니다. 512×1024에서 23개 모듈입니다. 입력이나 출력 차원이 rank보다 작은 레이어에서는 rank를 그 차원으로 줄입니다.
 
 ---
 
@@ -48,8 +48,8 @@ $$y_{adapted} = y_{shared} + \alpha_1 \cdot y_{transfer1} + \alpha_2 \cdot y_{tr
 
 | 구성요소 | Rank | 수식 | 역할 |
 |----------|------|------|------|
-| **Transfer1** | r1=1 | $y_{t1} = B_1 \cdot A_1 \cdot x$ | 전역적 도메인 이동 (휘도 스케일 등) |
-| **Transfer2** | r2=128 | $y_{t2} = B_2 \cdot A_2 \cdot x$ | 세밀한 도메인 적응 (공간별 특성) |
+| **Transfer1** | r1=1 | $y_{transfer1} = B_1 \cdot A_1 \cdot x$ | 전역적 도메인 이동 (휘도 스케일 등) |
+| **Transfer2** | r2=128 | $y_{transfer2} = B_2 \cdot A_2 \cdot x$ | 세밀한 도메인 적응 (공간별 특성) |
 
 **초기화 전략:**
 
@@ -91,7 +91,11 @@ apply_s2r_adapter_to_generator(G, r1=1, r2=128)
 freeze_non_adapter_parameters(G)
 ```
 
-학습 스크립트는 `train_stage2.py`가 이 과정을 처리합니다. Stage 1 G의 동결 사본을 `L_consist`의 teacher로 쓰고, G와 G_ema 모두에 어댑터를 적용하며, 옵티마이저에는 어댑터 파라미터만 넣습니다. 체크포인트는 병합하지 않고 저장합니다. 병합은 `merge_adapter_weights()`로 할 수 있고, 선형 affine 레이어에서 출력이 같습니다.
+학습에서는 `train_stage2.py`가 이 과정을 처리합니다.
+
+- **teacher:** Stage 1 G의 동결 사본으로 $\mathcal{L}_{Consist}$를 계산합니다.
+- **적용 대상:** G와 G_ema 모두에 어댑터를 넣습니다. 옵티마이저에는 어댑터 파라미터만 들어갑니다.
+- **저장:** 체크포인트는 어댑터를 병합하지 않고 저장합니다. 필요하면 `merge_adapter_weights()`로 병합하며, 선형 레이어라 병합 전후의 출력이 같습니다.
 
 ---
 
@@ -124,17 +128,27 @@ TTA는 추론 시점에 입력의 불확실성을 측정하여 스케일링 계�
 
 ### 5.2 불확실성 계산
 
-입력에 증강을 적용해 각각 inversion하고, 역변환한 파노라마의 입력 밖 영역에서 log 도메인 분산을 구합니다. cd/m² 값을 그대로 쓰면 분산이 수만 단위가 되어 항상 포화되기 때문입니다.
+입력에 증강을 적용해 각각 inversion하고, 증강을 되돌린 파노라마의 입력 밖 영역에서 로그 도메인 분산을 구합니다.
 
-$$U(x) = \min\left(0.5, \; \text{scale} \cdot \frac{\sum \sin\theta \, (1-m) \, \text{Var}(T(f_{aug}(x)))}{\sum \sin\theta \, (1-m)}\right)$$
+$$U(x) = \min\left(0.5, \; c \cdot \frac{\sum \sin\theta \, (1-m) \, \text{Var}(T(f_{aug}(x)))}{\sum \sin\theta \, (1-m)}\right)$$
+
+| 기호 | 뜻 |
+|------|------|
+| $m$ | 입력 영역 마스크 |
+| $f_{aug}(x)$ | 증강한 입력으로 복원한 뒤 증강을 되돌린 파노라마 |
+| $T$ | 판별자 입력과 같은 로그 변환 |
+| $\theta$ | ERP의 극각 (천정에서 잰 각) |
+| $c$ | 민감도 상수 (1.0) |
+
+로그 변환 없이 cd/m² 값을 그대로 쓰면 분산이 수만 단위가 되어 $U$가 항상 상한 0.5가 됩니다.
 
 기본 증강은 Identity, 좌우 반전, 화이트밸런스 2종, 채널 순열입니다. 노출 증강은 노출 정렬이 상쇄하므로 뺐습니다.
 
-### 5.2.1 임시 파인튜닝
+### 5.3 임시 파인튜닝
 
 스케일을 조절한 뒤 임시 정답 $m \cdot x + (1-m) \cdot G_{teacher}(w) \cdot s$에 맞춰 어댑터만 파인튜닝합니다. 원본 G는 바뀌지 않습니다. 구현은 `inference/tta.py`입니다. `--tta`로 켜며, 효과는 실제 새 도메인 데이터로 확인하지 못했습니다.
 
-### 5.3 권장 설정
+### 5.4 권장 설정
 
 | 시나리오 | TTA | 비고 |
 |----------|-----|------|

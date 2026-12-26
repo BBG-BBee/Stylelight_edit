@@ -17,6 +17,7 @@ import os
 import click
 import re
 import json
+import math
 import tempfile
 
 # CUDA 환경 설정
@@ -49,7 +50,7 @@ def setup_stage1_training_kwargs(
     subset: int = None,
     mirror: bool = True,
     shares: str = None,
-    tilt_prob: float = 0.5,
+    tilt_prob: float = 0.0,
 
     # 학습 설정
     res: int = 512,
@@ -75,16 +76,15 @@ def setup_stage1_training_kwargs(
     - 합산 후 Softplus (비음수 출력)
     - DTAM 비활성화 (구조 학습에 집중)
     - GAN + R1 + PL 손실. 랜덤 z에는 정답 짝이 없으므로 픽셀 손실은 쓰지 않음
-    - 판별자 증강 없음 (색, 스케일, 회전 증강은 HDR과 ERP 기하를 해침)
+    - ADA 없음 (색, 스케일, 회전 증강은 HDR과 ERP 기하를 해침). yaw 원형 이동은 D.forward가 항상 적용
     """
     args = dnnlib.EasyDict()
 
     # ------------------------------------------
     # 일반 옵션
     # ------------------------------------------
-    assert isinstance(gpus, int) and gpus >= 1
-    if not (gpus >= 1 and gpus & (gpus - 1) == 0):
-        raise UserError('--gpus must be a power of two')
+    if gpus != 1:
+        raise UserError('다중 GPU는 지원하지 않습니다. --gpus 1로 실행하세요')
     args.num_gpus = gpus
 
     assert isinstance(snap, int) and snap >= 1
@@ -110,7 +110,7 @@ def setup_stage1_training_kwargs(
         path=data,
         target_height=res,
         target_width=2 * res,
-        use_tilt_augment=True,  # 카메라 기울기 augmentation (Stage 1 전용)
+        use_tilt_augment=(tilt_prob > 0),
         tilt_prob=tilt_prob,
         use_labels=False,
         max_size=None,
@@ -120,7 +120,7 @@ def setup_stage1_training_kwargs(
         try:
             args.training_set_kwargs.shares = {key: float(value) for key, value in (item.split('=') for item in shares.split(','))}
         except ValueError:
-            raise UserError('--shares must look like structured3d=0.33,realsee=0.60,real=0.07')
+            raise UserError('--shares must look like structured3d=0.46,realsee=0.46,real=0.08')
 
     args.data_loader_kwargs = dnnlib.EasyDict(
         pin_memory=True,
@@ -198,10 +198,8 @@ def setup_stage1_training_kwargs(
         batch = max(2, 8 // gpus)
 
     args.batch_size = batch
-    if batch_gpu is None:
-        args.batch_gpu = min(batch // gpus, batch)
-    else:
-        args.batch_gpu = batch_gpu
+    # 512×1024에서 8장을 한 번에 올리면 32GB를 넘으므로 4장씩 나눠 누적합니다.
+    args.batch_gpu = batch_gpu if batch_gpu is not None else math.gcd(batch, 4)
 
     # 학습률 설정
     args.G_opt_kwargs = dnnlib.EasyDict(
@@ -316,7 +314,7 @@ class CommaSeparatedList(click.ParamType):
 @click.option('--outdir', help='출력 디렉토리 (필수)', required=True, metavar='DIR')
 
 # 일반 옵션
-@click.option('--gpus', help='GPU 개수 [기본값: 1]', type=int, default=1, metavar='INT')
+@click.option('--gpus', help='GPU 개수. 1만 지원 [기본값: 1]', type=int, default=1, metavar='INT')
 @click.option('--snap', help='스냅샷 간격 [기본값: 100 ticks]', type=int, default=100, metavar='INT')
 @click.option('--metrics', help='메트릭 목록 또는 "none" [기본값: none]', type=CommaSeparatedList(), default='none')
 @click.option('--seed', help='랜덤 시드 [기본값: 0]', type=int, default=0, metavar='INT')
@@ -325,15 +323,15 @@ class CommaSeparatedList(click.ParamType):
 # 데이터셋
 @click.option('--subset', help='N개 항목만 사용 [기본값: 전체]', type=int, metavar='INT')
 @click.option('--mirror/--no-mirror', help='x-flip 증강 [기본값: True]', default=True)
-@click.option('--shares', help='소스별 비중 [기본값: structured3d=0.33,realsee=0.60,real=0.07]', type=str, metavar='LIST')
-@click.option('--tilt_prob', help='기울기 증강 확률 [기본값: 0.5]', type=float, default=0.5, metavar='FLOAT')
+@click.option('--shares', help='소스별 비중 [기본값: structured3d=0.46,realsee=0.46,real=0.08]', type=str, metavar='LIST')
+@click.option('--tilt_prob', help='기울기 증강 확률. 켜면 Stage 2의 --tilt_prob도 같은 값으로 맞춰야 합니다 [기본값: 0]', type=float, default=0.0, metavar='FLOAT')
 
 # 학습 설정
 @click.option('--res', help='출력 높이. 너비는 2배 [기본값: 512]', type=int, default=512, metavar='INT')
 @click.option('--output_scale', help='G 출력 배율 [기본값: 10]', type=float, default=10.0, metavar='FLOAT')
 @click.option('--kimg', help='학습 기간 (kimg) [기본값: 10000]', type=int, default=10000, metavar='INT')
 @click.option('--batch', help='배치 크기 [기본값: GPU에 맞게 자동]', type=int, metavar='INT')
-@click.option('--batch-gpu', help='GPU당 마이크로배치 크기 (gradient accumulation용)', type=int, metavar='INT')
+@click.option('--batch-gpu', help='한 번에 GPU에 올리는 장수. 나머지는 나눠서 누적 [기본값: 4. --batch가 4의 배수가 아니면 최대공약수]', type=int, metavar='INT')
 @click.option('--gamma', help='R1 gamma 오버라이드', type=float, metavar='FLOAT')
 
 # 재개
