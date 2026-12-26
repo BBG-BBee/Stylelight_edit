@@ -2,9 +2,11 @@
 import copy
 import time
 
+import numpy as np
 import pytest
 import torch
 
+from torch_utils import misc
 from torch_utils.ops import conv2d_gradfix, grid_sample_gradfix
 from training.loss import StyleGAN2Loss
 from training.networks import Discriminator, Generator
@@ -52,6 +54,7 @@ def test_inversion_is_exactly_reproducible():
     stats = w_projector.compute_w_stats(G, DEVICE, num_samples=256)
     deterministic = torch.backends.cudnn.deterministic
     torch.backends.cudnn.deterministic = True
+    misc.set_tf32()  # 평가와 짝 계산의 설정
     try:
         runs = []
         for _ in range(2):
@@ -72,6 +75,7 @@ def test_photo_inversion_is_exactly_reproducible():
     stats = w_projector.compute_w_stats(G, DEVICE, num_samples=256)
     deterministic = torch.backends.cudnn.deterministic
     torch.backends.cudnn.deterministic = True
+    misc.set_tf32()  # 평가와 짝 계산의 설정
     try:
         runs = []
         for _ in range(2):
@@ -85,6 +89,73 @@ def test_photo_inversion_is_exactly_reproducible():
     assert torch.equal(runs[0], runs[1])
     assert all(torch.equal(p, q) for p, q in zip(tuned[0].parameters(), tuned[1].parameters()))
     assert any(not torch.equal(p, q) for p, q in zip(tuned[0].parameters(), G.parameters()))
+
+
+@pytest.mark.parametrize('transpose, stride, padding', [(False, 1, 1), (False, 2, 0), (True, 2, 1)])
+def test_conv2d_gradfix_second_order(monkeypatch, transpose, stride, padding):
+    """R1과 PL이 쓰는 고속 convolution의 1차, 2차 미분을 수치 미분과 비교합니다."""
+    monkeypatch.setattr(conv2d_gradfix, 'enabled', True)
+    torch.manual_seed(0)
+    x = torch.randn(1, 4, 5, 6, dtype=torch.float64, device=DEVICE, requires_grad=True)
+    weight = torch.randn(4, 2, 3, 3, dtype=torch.float64, device=DEVICE, requires_grad=True)
+    assert conv2d_gradfix._should_use_custom_op(x)
+    op = conv2d_gradfix.conv_transpose2d if transpose else conv2d_gradfix.conv2d
+    fn = lambda x, weight: op(x, weight, stride=stride, padding=padding, groups=2)
+    assert torch.autograd.gradcheck(fn, (x, weight), nondet_tol=1e-9)
+    assert torch.autograd.gradgradcheck(fn, (x, weight), nondet_tol=1e-9)
+
+
+@pytest.mark.parametrize('phase', ['Gmain', 'Greg', 'Dmain', 'Dreg'])
+def test_conv2d_gradfix_matches_native(monkeypatch, phase):
+    """고속 convolution을 켜도 네 학습 단계의 gradient가 PyTorch 기본 방식과 같은지 봅니다."""
+    monkeypatch.setattr(grid_sample_gradfix, 'enabled', True)
+    monkeypatch.setattr(torch.backends.cudnn, 'deterministic', True)
+    torch.manual_seed(0)
+    channels = {4: 64, 8: 64, 16: 64, 32: 32, 64: 16}
+    G = Generator(z_dim=64, c_dim=0, w_dim=64, img_resolution=64, img_channels=3, mapping_kwargs=dict(num_layers=2),
+                  synthesis_kwargs=dict(num_fp16_res=0, conv_clamp=None, hdr_mode=True, output_scale=10.0, channels_dict=channels)).train().requires_grad_(False).to(DEVICE)
+    D = Discriminator(c_dim=0, img_resolution=64, img_channels=3, num_fp16_res=0, conv_clamp=None, channels_dict=channels,
+                      epilogue_kwargs=dict(mbstd_group_size=4)).train().requires_grad_(False).to(DEVICE)
+    real_img = torch.rand(4, 3, 64, 128, device=DEVICE) * 100
+    z, c = torch.randn(4, G.z_dim, device=DEVICE), torch.zeros(4, 0, device=DEVICE)
+    module = G if phase.startswith('G') else D
+
+    def gradient(fast):
+        monkeypatch.setattr(conv2d_gradfix, 'enabled', fast)
+        torch.manual_seed(1)
+        np.random.seed(1)  # 판별자에 거는 임의 yaw
+        loss = StyleGAN2Loss(device=DEVICE, G_mapping=G.mapping, G_synthesis=G.synthesis, D=D, r1_gamma=13.0)
+        module.requires_grad_(True)
+        loss.accumulate_gradients(phase=phase, real_img=real_img, real_c=c, gen_z=z, gen_c=c, sync=True, gain=1)
+        grads = torch.cat([p.grad.flatten() for p in module.parameters() if p.grad is not None])
+        module.requires_grad_(False)
+        module.zero_grad(set_to_none=True)
+        return grads
+
+    native, fast = gradient(False), gradient(True)
+    assert native.shape == fast.shape
+    assert (native - fast).norm() < 1e-3 * native.norm()
+
+
+def test_tf32_keeps_range_and_luminance():
+    """TF32로 계산해도 태양 수준의 휘도가 잘리지 않고, 생성 이미지의 휘도가 FP32와 1% 안에서 같은지 봅니다."""
+    G = Generator(z_dim=64, c_dim=0, w_dim=64, img_resolution=64, img_channels=3, mapping_kwargs=dict(num_layers=2),
+                  synthesis_kwargs=dict(num_fp16_res=0, conv_clamp=None, hdr_mode=True, output_scale=10.0,
+                                        channels_dict={4: 64, 8: 64, 16: 64, 32: 32, 64: 16})).eval().requires_grad_(False).to(DEVICE)
+    z = torch.randn(8, G.z_dim, device=DEVICE, generator=torch.Generator(DEVICE).manual_seed(0))
+    sun = torch.full((1, 8, 16, 16), 1e9, device=DEVICE)
+    weight = torch.ones(8, 8, 3, 3, device=DEVICE)
+    before = torch.backends.cuda.matmul.allow_tf32, torch.backends.cudnn.allow_tf32
+    try:
+        misc.set_tf32(False)
+        exact = G(z, None, noise_mode='const')
+        misc.set_tf32(True)
+        fast = G(z, None, noise_mode='const')
+        bright = torch.nn.functional.conv2d(sun, weight)
+    finally:
+        torch.backends.cuda.matmul.allow_tf32, torch.backends.cudnn.allow_tf32 = before
+    assert ((fast - exact).abs() / exact.clamp(min=1e-6)).median() < 0.01
+    assert torch.allclose(bright, torch.full_like(bright, 72e9), rtol=1e-3)
 
 
 def test_full_resolution_step_with_regularization():

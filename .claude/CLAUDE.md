@@ -39,6 +39,7 @@ pseudo-HDR 변환(사용자) → 전량 ingest → 5090 확인 → Stage 1 → S
 - 기울기 증강과 ADA는 쓰지 않는다. 노출 증강은 실사 HDR에만 한다.
 - `ingest`의 `--force`는 실패한 게이트가 하이라이트뿐일 때만 쓴다. 먼저 `--force` 없이 실행해 실패 목록과 소스별 장수를 확인한다.
 - 학습은 GPU 한 장만 지원한다.
+- 값은 FP32로 저장하고 convolution과 행렬곱은 TF32로 계산한다. 학습, 짝 계산, 추론, 평가가 같은 설정(`torch_utils/misc.py`의 `set_tf32`)을 쓴다. FP16은 쓰지 않는다.
 
 ## 실제 Stage 1 G가 나온 뒤 판단할 것
 

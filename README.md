@@ -47,7 +47,7 @@ HDR 사진 한 장(풀프레임 환산 23mm, 가로 4:3, 수직 화각 58.9°)�
 | 생성기와 판별자 | LDR, HDR 판별자 2개 | HDR 판별자 1개. 판별자는 로그 도메인 입력 |
 | 학습 | Laval | Stage 1 합성 pseudo-HDR과 실사 HDR(구조), Stage 2 Laval(물리 보정) |
 | 역투영 | LDR 브랜치의 Focal-Masked GAN Inversion | 입력 영역만 비교하는 HDR 직접 inversion과 노출 정렬 |
-| 정밀도 | 혼합 정밀도 (기본값) | Full FP32 |
+| 정밀도 | 혼합 정밀도 (기본값) | FP32로 저장하고 TF32로 계산. FP16은 쓰지 않음 |
 
 원본의 LDR 조명 편집 경로는 HDR 모델에서 동작하지 않아 쓰지 않습니다.
 
@@ -128,7 +128,7 @@ $$\mathcal{L}_{phys} = \frac{\sum_{valid} \sin\theta \cdot W_{DTAM}(Y_{gt}) \cdo
 |------|------|
 | 데이터 선별 | 완료. 소스별 목록은 [`data_splits/selection/`](data_splits/selection/)에 있습니다 (Structured3D 8,969장, Realsee3D 16,238장, 실사 HDR 120장) |
 | Stage 1, Stage 2, 추론, 평가 | 구현 완료. RTX 4070 Laptop에서 소형 해상도로 전 경로 확인. 저조도와 천장 광원 점검의 집계 코드는 아직 없습니다 |
-| 테스트 | CPU 266건(SwinIR 가중치 포함), GPU 전용 6건 모두 통과 |
+| 테스트 | CPU 269건(SwinIR 가중치 포함), GPU 전용 14건 모두 통과 |
 | pseudo-HDR 변환과 ingest | 완료. 25,315장과 실사 검증 12장, 거부된 파일 없음. 게이트는 감수하기로 한 하이라이트만 미달 |
 | 본 학습 | 진행 전. RTX 5090(32GB) 클라우드에서 실행 예정 |
 

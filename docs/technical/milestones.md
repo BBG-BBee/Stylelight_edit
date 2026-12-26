@@ -41,14 +41,14 @@
 - 2-브랜치 도메인 적응 구조 (공유 브랜치 + 전송 브랜치)
 - 전송 브랜치: Transfer1(r1=1) + Transfer2(r2=128)
 
-### 2.3 핵심 기술: S2R-Adapter, DTAM 및 Full FP32
+### 2.3 핵심 기술: S2R-Adapter, DTAM, 정밀도
 
 | 기술 | 설명 |
 |------|------|
 | **S2R-Adapter** | 2-브랜치 도메인 적응 구조로 Stage 1 지식 보존하면서 물리 보정 (r1=1, r2=128) |
 | **DTAM** | 휘도에 따라 가중치를 차등 부여. $T_{onset}=300$, $T_{peak}=1,000$ $cd/m^2$ |
 | **노출 정렬** | 이미지별 배율 $s$로 입력의 측정값에 스케일을 맞춤. 최종 휘도는 $s \cdot G(w)$ |
-| **Full FP32** | 모든 연산을 float32로 강제 |
+| **정밀도** | 값은 float32로 저장하고 convolution과 행렬곱은 TF32로 계산. FP16은 쓰지 않음 |
 
 ---
 
@@ -83,7 +83,7 @@
 1. **출력층 교체**
     - 모든 ToRGB를 선형으로 두고 최종 합산 뒤에 `output_scale × softplus`를 적용
 
-2. **FP32 강제화**
+2. **FP16 제거**
     - `num_fp16_res=0`, `conv_clamp=None`
     - `torch.set_default_dtype(torch.float32)` 적용
 

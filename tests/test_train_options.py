@@ -29,3 +29,16 @@ def test_stage1_refuses_to_start_without_a_source(tmp_path):
     with pytest.raises(train_stage1.UserError, match='real'):
         train_stage1.setup_stage1_training_kwargs(data=str(tmp_path), res=32)
     train_stage1.setup_stage1_training_kwargs(data=str(tmp_path), res=32, shares='structured3d=0.5,realsee=0.5')
+
+
+@pytest.mark.parametrize('module', [train_stage1, train_stage2])
+def test_training_commands_default_to_tf32(module):
+    option = next(param for param in module.main.params if param.name == 'allow_tf32')
+    assert option.default is True and '--no-allow-tf32' in option.secondary_opts
+
+
+def test_stage1_passes_precision_to_the_training_loop(tmp_path):
+    _tree(str(tmp_path))
+    for allow in (True, False):
+        desc, args = train_stage1.setup_stage1_training_kwargs(data=str(tmp_path), res=32, allow_tf32=allow)
+        assert args.allow_tf32 is allow and ('-tf32-' in desc) is allow

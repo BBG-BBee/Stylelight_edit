@@ -97,7 +97,7 @@ def training_loop(
     network_snapshot_ticks  = 50,       # How often to save network snapshots? None = disable.
     resume_pkl              = None,     # Network pickle to resume training from.
     cudnn_benchmark         = True,     # Enable torch.backends.cudnn.benchmark?
-    allow_tf32              = False,    # Enable torch.backends.cuda.matmul.allow_tf32 and torch.backends.cudnn.allow_tf32?
+    allow_tf32              = True,     # Enable torch.backends.cuda.matmul.allow_tf32 and torch.backends.cudnn.allow_tf32?
     abort_fn                = None,     # Callback function for determining whether to abort training. Must return consistent results across ranks.
     progress_fn             = None,     # Callback function for updating training progress. Called for all ranks.
     task_name               = None,
@@ -121,8 +121,7 @@ def training_loop(
     np.random.seed(random_seed * num_gpus + rank)
     torch.manual_seed(random_seed * num_gpus + rank)
     torch.backends.cudnn.benchmark = cudnn_benchmark    # 학습 속도 향상.
-    torch.backends.cuda.matmul.allow_tf32 = allow_tf32  # PyTorch가 matmul에 내부적으로 tf32를 사용하도록 허용
-    torch.backends.cudnn.allow_tf32 = allow_tf32        # PyTorch가 convolutions에 내부적으로 tf32를 사용하도록 허용
+    misc.set_tf32(allow_tf32)
     conv2d_gradfix.enabled = True                       # 학습 속도 향상.
     grid_sample_gradfix.enabled = True                  # augmentation pipe 관련 에러 방지.
     is_stage2 = (stage1_pkl is not None)

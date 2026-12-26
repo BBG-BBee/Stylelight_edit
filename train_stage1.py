@@ -5,7 +5,7 @@ Structured3D, Realsee3D(pseudo-HDR)와 소량의 실사 HDR을 섞어 HDR 파노
 데이터는 data_preprocessing/prepare_stage1.py ingest 결과를 사용합니다.
 - DTAM: OFF (비활성화)
 - 손실: GAN + R1 + PL
-- 정밀도: Full FP32
+- 정밀도: FP32로 저장, TF32로 계산
 - 출력: 합산 후 Softplus (비음수)
 
 사용법:
@@ -65,14 +65,14 @@ def setup_stage1_training_kwargs(
 
     # 성능 옵션
     workers: int = 4,
-    allow_tf32: bool = False,
+    allow_tf32: bool = True,
     nobench: bool = False,
 ):
     """
     Stage 1 학습 설정 구성
 
     Stage 1 특징:
-    - Full FP32 (HDR 정밀도 보존)
+    - FP32로 저장, TF32로 계산 (FP16은 고휘도가 잘려 쓰지 않음)
     - 합산 후 Softplus (비음수 출력)
     - DTAM 비활성화 (구조 학습에 집중)
     - GAN + R1 + PL 손실. 랜덤 z에는 정답 짝이 없으므로 픽셀 손실은 쓰지 않음
@@ -151,9 +151,9 @@ def setup_stage1_training_kwargs(
         desc += '-mirror'
 
     # ------------------------------------------
-    # 모델 설정 (Full FP32 + Softplus)
+    # 모델 설정 (FP16 없음 + Softplus)
     # ------------------------------------------
-    desc += f'-fp32-softplus-res{res}'
+    desc += f"-{'tf32' if allow_tf32 else 'fp32'}-softplus-res{res}"
     channels_dict = {r: min(32768 // r, 512) for r in [2 ** i for i in range(2, int(round(torch.log2(torch.tensor(float(res))).item())) + 1)]}
 
     # Generator 설정
@@ -163,7 +163,7 @@ def setup_stage1_training_kwargs(
         w_dim=512,
         mapping_kwargs=dnnlib.EasyDict(num_layers=8),
         synthesis_kwargs=dnnlib.EasyDict(
-            # Full FP32 강제화
+            # FP16을 쓰지 않음
             num_fp16_res=0,
             conv_clamp=None,
             # HDR 모드 설정
@@ -179,7 +179,7 @@ def setup_stage1_training_kwargs(
     # Discriminator 설정
     args.D_kwargs = dnnlib.EasyDict(
         class_name='training.networks.Discriminator',
-        # Full FP32
+        # FP16을 쓰지 않음
         num_fp16_res=0,
         conv_clamp=None,
         # 채널 설정
@@ -198,7 +198,7 @@ def setup_stage1_training_kwargs(
         batch = max(2, 8 // gpus)
 
     args.batch_size = batch
-    # 512×1024에서 8장을 한 번에 올리면 32GB를 넘으므로 4장씩 나눠 누적합니다.
+    # 512×1024에서 2장의 최대 메모리가 6.2GB입니다. 8장은 계산상 약 24GB라 5090에서 확인한 뒤에 올리세요.
     args.batch_gpu = batch_gpu if batch_gpu is not None else math.gcd(batch, 4)
 
     # 학습률 설정
@@ -244,8 +244,7 @@ def setup_stage1_training_kwargs(
     if nobench:
         args.cudnn_benchmark = False
 
-    if allow_tf32:
-        args.allow_tf32 = True
+    args.allow_tf32 = allow_tf32
 
     # 작업 이름
     args.task_name = 'Stage1-HDR-Structure'
@@ -340,14 +339,14 @@ class CommaSeparatedList(click.ParamType):
 # 성능 옵션
 @click.option('--workers', help='DataLoader 워커 수 [기본값: 4]', type=int, default=4, metavar='INT')
 @click.option('--nobench', help='cuDNN 벤치마킹 비활성화', is_flag=True)
-@click.option('--allow-tf32', help='TF32 허용', is_flag=True)
+@click.option('--allow-tf32/--no-allow-tf32', help='convolution과 행렬곱을 TF32로 계산. 값은 FP32로 저장 [기본값: True]', default=True)
 
 def main(ctx, outdir, dry_run, **config_kwargs):
     """
     Stage 1 학습: HDR 파노라마 구조 학습
 
     pseudo-HDR 합성 파노라마와 실사 HDR을 섞어 기본 구조를 학습합니다.
-    Full FP32 정밀도와 Softplus 출력을 사용합니다.
+    FP32로 저장하고 TF32로 계산하며, Softplus 출력을 사용합니다.
 
     \b
     예시:
@@ -370,7 +369,7 @@ def main(ctx, outdir, dry_run, **config_kwargs):
     print()
     print('특징:')
     print('  - 데이터셋: Structured3D, Realsee3D (pseudo-HDR) + 실사 HDR')
-    print('  - 정밀도: Full FP32')
+    print('  - 정밀도: FP32로 저장, ' + ('TF32로 계산' if config_kwargs['allow_tf32'] else 'FP32로 계산'))
     print('  - 출력: 합산 후 Softplus (비음수)')
     print('  - DTAM: OFF (비활성화)')
     print('  - 손실: GAN + R1 + PL')
@@ -421,6 +420,7 @@ def main(ctx, outdir, dry_run, **config_kwargs):
         'stage': 1,
         'description': 'Structure Learning with mixed pseudo-HDR and real HDR panoramas',
         'fp32': True,
+        'allow_tf32': args.allow_tf32,
         'activation': 'softplus',
         'dtam_enabled': False,
         'loss_components': ['gan', 'r1', 'pl'],

@@ -111,7 +111,7 @@ python train_stage1.py --data stage1_root --outdir training-runs-stage1 \
 | `--output_scale` | G 출력 배율 | 10 |
 | `--kimg` | 학습 기간. 재개하면 이전 학습량을 포함한 총량입니다 | 10000 |
 | `--batch` | 배치 크기 | 8 |
-| `--batch-gpu` | 한 번에 GPU에 올리는 장수. `batch / batch_gpu`번 누적합니다. 512×1024에서 8이면 32GB를 넘습니다 | 4 (`--batch`가 4의 배수가 아니면 최대공약수) |
+| `--batch-gpu` | 한 번에 GPU에 올리는 장수. `batch / batch_gpu`번 누적합니다. 512×1024에서 8은 계산상 약 24GB이며 아직 재지 않았습니다 | 4 (`--batch`가 4의 배수가 아니면 최대공약수) |
 | `--gamma` | R1 정규화 가중치. 학습 초반 D가 발산하면 2배로 올립니다 | `0.0002 × H × W / batch` |
 | `--shares` | 소스별 비중. 여기 적은 소스가 데이터에 없으면 시작하지 않습니다. 일부 소스로만 시험할 때는 남은 소스만 적으세요 | `structured3d=0.46,realsee=0.46,real=0.08` |
 | `--tilt_prob` | 기울기 증강 확률. 켜면 Stage 2의 `--tilt_prob`도 같은 값으로 맞춰야 합니다 | 0 |
@@ -123,7 +123,7 @@ python train_stage1.py --data stage1_root --outdir training-runs-stage1 \
 | `--resume` | 스냅샷에서 재개 | - |
 | `--workers` | DataLoader 워커 수 | 4 |
 | `--nobench` | cuDNN 벤치마킹 비활성화 | False |
-| `--allow-tf32` | TF32 허용 | False |
+| `--allow-tf32/--no-allow-tf32` | convolution과 행렬곱을 TF32로 계산. 값은 FP32로 저장합니다 | True |
 | `-n, --dry-run` | 설정만 출력하고 종료 | False |
 
 판별자 증강(ADA) 옵션은 없습니다. 색, 스케일, 회전 변환이 휘도와 ERP 기하를 해치기 때문입니다.
@@ -225,7 +225,7 @@ python train_stage2.py --stage1_ckpt stage1.pkl --data <Laval> --pairs pairs/pai
 | `--resume` | Stage 2 스냅샷에서 재개 | - |
 | `--workers` | DataLoader 워커 수 | 4 |
 | `--nobench` | cuDNN 벤치마킹 비활성화 | False |
-| `--allow-tf32` | TF32 허용 | False |
+| `--allow-tf32/--no-allow-tf32` | convolution과 행렬곱을 TF32로 계산. 값은 FP32로 저장합니다 | True |
 | `-n, --dry-run` | 설정만 출력하고 종료 | False |
 
 ---

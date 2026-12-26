@@ -39,6 +39,7 @@ import dnnlib
 import legacy
 from inference.super_resolution import HDRUpscaler, verify_luminance_preservation
 from skylibs import ezexr
+from torch_utils.misc import set_tf32
 from training.projectors import w_projector
 from training.s2r_adapter import get_s2r_adapter_parameters
 from utils.hdr_utils import focal_to_vfov, nfov_to_erp, photo_border, read_hdr_cdm2, write_radiance_hdr
@@ -58,6 +59,7 @@ class ValidationPipeline:
     """
 
     def __init__(self, generator: torch.nn.Module, upscaler: Optional[torch.nn.Module] = None, device: str = 'cuda'):
+        set_tf32()
         self.device = torch.device(device)
         self.G = generator.to(self.device).eval().requires_grad_(False)
         self.upscaler = upscaler

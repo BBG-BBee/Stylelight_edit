@@ -19,7 +19,7 @@ import torch
 
 import dnnlib
 import legacy
-from torch_utils.misc import file_sha1
+from torch_utils.misc import file_sha1, set_tf32
 from training.dataset import presence_mask
 from training.projectors import w_projector
 from utils.hdr_utils import log_domain_resize, read_hdr_cdm2
@@ -89,6 +89,7 @@ def precompute(stage1_ckpt, data, split, subsets, outdir, batch=8, steps=300, ya
     torch.manual_seed(seed)
     # 이 설정이 없으면 GPU 연산의 미세한 차이가 Adam을 거치며 커져, 같은 시드에서도 결과가 달라집니다.
     torch.backends.cudnn.deterministic = True
+    set_tf32()
     w_stats = w_projector.compute_w_stats(G, device)
     done = list(results)
     for start in range(0, len(todo), batch):

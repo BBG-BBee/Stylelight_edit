@@ -83,14 +83,14 @@ EOF
 
 `torch_utils/ops`의 custom op(`upfirdn2d`, `bias_act`)는 기본적으로 끄고 PyTorch 참조 구현을 씁니다. 결과는 같고, 컴파일러나 CUDA 툴킷 없이 동작합니다.
 
-속도 차이를 시험하려면 `STYLELIGHT_CUSTOM_OPS=1`로 켭니다. 이때만 다음이 필요합니다.
+`STYLELIGHT_CUSTOM_OPS=1`로 켜면 512×1024 학습이 약 33% 빨라집니다(RTX 4070 Laptop에서 장당 1.01초 → 0.68초). 며칠씩 걸리는 본 학습에서는 켜는 것을 권합니다. 이때만 다음이 필요합니다.
 
 ```bash
 conda install -c conda-forge gxx_linux-64=12
 conda install -c nvidia cuda-nvcc=12.8 cuda-cccl
 ```
 
-`setup_env.py`가 `CUDA_HOME`과 CCCL 헤더 경로를 찾아 설정하고, 학습 스크립트와 `test_lighting.py`가 시작할 때 호출합니다. 빌드에 문제가 있으면 `rm -rf ~/.cache/torch_extensions/` 후 다시 시도하세요.
+`setup_env.py`가 `CUDA_HOME`과 CCCL 헤더 경로를 찾아 설정하고, 학습 스크립트와 `test_lighting.py`가 시작할 때 호출합니다. 빌드에 문제가 있으면 `rm -rf ~/.cache/torch_extensions/` 후 다시 시도하세요. `Unknown CUDA arch` 오류가 나면 `TORCH_CUDA_ARCH_LIST`에 쓰는 GPU만 적으세요(5090은 `12.0`, 4070은 `8.9`).
 
 ---
 

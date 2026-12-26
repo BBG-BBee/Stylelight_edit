@@ -26,7 +26,7 @@ HDR 사진 한 장(풀프레임 환산 23mm, 가로 4:3)으로 **360° HDR 파�
 | **노출 정렬** | 모델 출력에 입력 측정값으로 구한 이미지별 배율을 곱함 (`s × G(w)`) |
 | **S2R-Adapter** | 2-브랜치 도메인 적응 구조 (r1=1, r2=128) |
 | **DTAM** | 이중 임계값 적응형 마스킹 |
-| **Full FP32** | 높은 동적 범위를 위한 정밀도 유지 |
+| **FP32 저장, TF32 계산** | 고휘도가 잘리지 않는 표현 범위 유지 |
 
 ---
 
@@ -156,4 +156,4 @@ Stylelight_edit/
 | **TTA** | 불확실성 기반 동적 스케일 조절 (선택적) | `inference/tta.py` |
 | **Softplus** | 비음수 물리적 휘도 출력 보장 | `training/networks.py` |
 | **노출 정렬** | 모델 출력을 입력 측정값에 맞추는 이미지별 배율 | `training/projectors/w_projector.py` |
-| **Full FP32** | HDR 동적 범위 정밀하게 표현 | `train_stage1.py`, `train_stage2.py` |
+| **FP32 저장, TF32 계산** | 고휘도가 잘리지 않는 표현 범위 유지 | `torch_utils/misc.py`의 `set_tf32` |
