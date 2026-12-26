@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from skylibs import ezexr
+from utils import hdr_utils
 from utils.hdr_utils import read_hdr_cdm2, write_radiance_hdr, read_radiance_view, LUMA_RADIANCE, LUMA_REC709
 
 
@@ -78,3 +79,32 @@ def test_hdr_read_uses_radiance_luminance_of_foreign_file(tmp_path):
     write_radiance_hdr(path, rgb, match_luminance=False)
     expected = float(rgb[0, 0] @ np.array(LUMA_RADIANCE))
     assert abs(float(read_hdr_cdm2(path)[0, 0] @ np.array(LUMA_REC709)) - expected) < 0.015 * expected
+
+
+@pytest.mark.parametrize('ext', ['.exr', '.hdr'])
+def test_read_is_retried_but_missing_file_is_not(tmp_path, monkeypatch, ext):
+    """학습 중 읽기가 잠깐 실패해도 멈추지 않아야 합니다."""
+    path = str(tmp_path / f'a{ext}')
+    write = ezexr.imwrite if ext == '.exr' else write_radiance_hdr
+    write(path, np.full((8, 16, 3), 50.0, dtype=np.float32))
+    module, name = (hdr_utils.ezexr, 'imread') if ext == '.exr' else (hdr_utils.hdrio, '_hdr_read')
+    original, waits, state = getattr(module, name), [], dict(calls=0, failures=3)
+
+    def flaky(filename):
+        state['calls'] += 1
+        if state['calls'] <= state['failures']:
+            raise OSError('Unable to run decoder')
+        return original(filename)
+
+    monkeypatch.setattr(module, name, flaky)
+    monkeypatch.setattr(hdr_utils.time, 'sleep', waits.append)
+    assert abs(read_hdr_cdm2(path).mean() - 50.0) < 1.0
+    assert waits == [1, 2, 4]
+    state.update(calls=0, failures=99)
+    with pytest.raises(OSError):
+        read_hdr_cdm2(path)
+    assert state['calls'] == 4
+    state.update(calls=0)
+    with pytest.raises(OSError):
+        read_hdr_cdm2(str(tmp_path / f'missing{ext}'))
+    assert state['calls'] == 1

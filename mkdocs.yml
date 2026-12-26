@@ -48,8 +48,8 @@ nav:
   - 시작하기:
     - 프로젝트 소개: getting-started/overview.md
     - 환경 설정: getting-started/installation.md
-  - 학습 가이드:
-    - 학습 실행: training/guide.md
+  - 학습:
+    - 학습 가이드: training/guide.md
     - Stage 1 데이터: training/data-stage1.md
     - CLI 레퍼런스: training/cli-reference.md
   - 구현:
@@ -72,6 +72,8 @@ markdown_extensions:
       generic: true
   - pymdownx.tabbed:
       alternate_style: true
+  - pymdownx.tasklist:
+      custom_checkbox: true
   - tables
   - toc:
       permalink: true

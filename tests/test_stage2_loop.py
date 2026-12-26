@@ -3,6 +3,7 @@ import json
 import os
 import pickle
 
+import click
 import numpy as np
 import pytest
 import torch
@@ -58,6 +59,38 @@ def run_stage2(inputs, run_dir, total_nimg, resume=None):
     os.makedirs(run_dir)
     training_loop.training_loop(rank=0, **args)
     return sorted(glob.glob(os.path.join(run_dir, 'network-snapshot-*.pkl')))[-1]
+
+
+def test_pair_w_radius_is_applied_recorded_and_not_mixed(stage2_inputs, tmp_path):
+    inputs = {key: stage2_inputs[key] for key in ('stage1_ckpt', 'data', 'split')}
+    options = dict(batch=4, steps=10, lambda_struct=0, limit=4, device=torch.device('cpu'))
+    limited = precompute(*inputs.values(), ['train'], str(tmp_path / 'limited'), w_radius=0.01, **options)
+    free = precompute(*inputs.values(), ['train'], str(tmp_path / 'free'), w_radius=100.0, **options)
+    assert limited['w_radius'] == 0.01 and limited['w_at_limit'] == 1.0 and limited['w_distance_median'] <= 0.0101
+    assert free['w_at_limit'] == 0.0 and free['w_distance_median'] > 0.01
+    with pytest.raises(click.ClickException, match='w_radius'):
+        precompute(*inputs.values(), ['train'], str(tmp_path / 'limited'), w_radius=100.0, **options)
+
+
+def test_pairs_outside_of_this_run_are_kept_and_settings_are_not_mixed(stage2_inputs, tmp_path):
+    inputs = [stage2_inputs[key] for key in ('stage1_ckpt', 'data', 'split')]
+    outdir = str(tmp_path / 'kept')
+    options = dict(batch=4, steps=2, lambda_struct=0, device=torch.device('cpu'))
+    precompute(*inputs, ['train', 'val'], outdir, **options)
+    with np.load(os.path.join(outdir, 'pairs.npz')) as f:
+        before = {key: f[key] for key in f.files}
+    for subsets, limit in ((['val'], None), (['train'], 2)):
+        assert precompute(*inputs, subsets, outdir, limit=limit, **options)['num_pairs'] == 8
+        with np.load(os.path.join(outdir, 'pairs.npz')) as f:
+            assert all(np.array_equal(f[key], before[key]) for key in before)
+    for changes in (dict(steps=3), dict(seed=1), dict(yaw_search=2), dict(restarts=2), dict(lambda_struct=1.0), dict(exposure_align=False)):
+        with pytest.raises(click.ClickException, match=next(iter(changes))):
+            precompute(*inputs, ['train'], outdir, **dict(options, **changes))
+
+
+def test_stage2_batch_gpu_defaults_to_four(stage2_inputs):
+    _desc, args = train_stage2.setup_stage2_training_kwargs(batch=8, **stage2_inputs)
+    assert args.batch_gpu == 4
 
 
 def test_stage2_trains_only_adapters_then_merges_and_resumes(stage2_inputs, tmp_path, capfd):

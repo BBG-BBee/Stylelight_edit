@@ -6,13 +6,13 @@ NFoV HDR 입력 → HDR 파노라마 생성 → 원형어안 HDR 출력
 워크플로우:
 1. NFoV HDR 이미지를 512×1024 ERP에 배치 (초점거리에 따라 vFOV 계산)
 2. GAN Inversion으로 w와 노출 배율 s를 구하고 G(w)·s로 파노라마 생성
-3. 입력 영역은 실측값으로 합성
+3. 입력 영역은 실측값으로 덮어씀 (--no-composite로 끔)
 4. 전방 180° 영역 크롭 (512x512)
 5. 초해상도 (512x512 → 1024x1024)
 6. Angular Fisheye 변환 (-vta)
 7. Radiance HDR 파일 저장 (evalglare 호환, 179 계수 반영)
 
-절대 휘도: 입력 영역은 입력 HDR의 실측값을 따르고, 입력 밖은 모델 예측입니다.
+절대 휘도: 덮어쓰기를 켜면 입력 영역은 입력 HDR의 실측값을 따르고, 입력 밖은 모델 예측입니다.
 입력 HDR이 cd/m²로 보정돼 있지 않으면 출력 전체가 그만큼 틀어집니다.
 
 evalglare 실행은 사용자가 직접 수행합니다.
@@ -41,9 +41,10 @@ from inference.super_resolution import HDRUpscaler, verify_luminance_preservatio
 from skylibs import ezexr
 from training.projectors import w_projector
 from training.s2r_adapter import get_s2r_adapter_parameters
-from utils.hdr_utils import focal_to_vfov, nfov_to_erp, read_hdr_cdm2, write_radiance_hdr
+from utils.hdr_utils import focal_to_vfov, nfov_to_erp, photo_border, read_hdr_cdm2, write_radiance_hdr
 
 FISHEYE_VIEW = '-vta -vv 180 -vh 180'
+TUNE_STEPS = dict(none=0, adapter=100, all=100, pti=350)  # 튜닝 방식별 기본 스텝
 
 
 class ValidationPipeline:
@@ -92,7 +93,7 @@ class ValidationPipeline:
             return self.G.synthesis(w, noise_mode='const')
 
     def estimate_from_nfov(self, image: np.ndarray, vfov: float, azimuth: float = 0.0, elevation: float = 0.0, roll: float = 0.0,
-                           inv_steps: int = 450, tune: str = 'none', tune_steps: int = 100, tta: bool = False,
+                           inv_steps: int = 450, tune: str = 'none', tune_steps: Optional[int] = None, tta: bool = False,
                            composite_input: bool = True, lambda_struct: float = 1.0, w_radius: float = 1.0) -> Dict:
         """
         NFoV HDR에서 절대 휘도 파노라마를 추정합니다.
@@ -102,17 +103,22 @@ class ValidationPipeline:
             vfov: 수직 화각 (도)
             azimuth, elevation, roll: 카메라 방향 (라디안)
             inv_steps: inversion 스텝 수
-            tune: 'none', 'adapter', 'all'. 어댑터가 없는 Generator에서 'adapter'는 'none'이 됩니다.
-            tune_steps: 튜닝 스텝 수
+            tune: 'none', 'adapter', 'all', 'pti'. 어댑터가 없는 Generator에서 'adapter'는 'none'이 됩니다.
+                'pti'는 StyleLight의 원래 방식입니다. G 전체를 입력 영역에만 맞추고 입력 밖은 묶지 않습니다.
+            tune_steps: 튜닝 스텝 수. None이면 방식별 기본값 (TUNE_STEPS). 'pti'는 LPIPS 기준에 닿으면 먼저 멈춥니다.
             tta: True면 Test-Time Adaptation 사용 (새 도메인 전용)
-            composite_input: True면 입력 영역을 실측값으로 덮어씁니다.
+            composite_input: True면 입력 영역을 실측값으로 덮어씁니다. 이때는 선형 면적 평균으로 줄인 값을 씁니다.
             lambda_struct: 구조 손실(VGG) 가중치. 0이면 VGG를 쓰지 않습니다.
             w_radius: w와 W 평균의 거리 상한 (w_std 단위)
 
         Returns:
-            dict(panorama, masked_pano, mask, w, log_s[, uncertainty, scale1, scale2])
+            dict(panorama, panorama_model, masked_pano, mask, w, log_s[, uncertainty, scale1, scale2])
+            panorama_model은 덮어쓰기 전의 모델 출력입니다.
         """
-        pano, mask = nfov_to_erp(image, vfov, azimuth=azimuth, elevation=elevation, roll=roll, erp_h=self.G.img_resolution)
+        placement = dict(azimuth=azimuth, elevation=elevation, roll=roll, erp_h=self.G.img_resolution)
+        pano, mask = nfov_to_erp(image, vfov, **placement)
+        if not mask.any():
+            raise ValueError('사진에 값이 있는 픽셀이 없습니다')
         target = torch.from_numpy(pano.transpose(2, 0, 1)[None].copy()).to(self.device)
         mask = torch.from_numpy(mask[None, None].astype(np.float32)).to(self.device)
         if self._w_stats is None:
@@ -121,23 +127,28 @@ class ValidationPipeline:
         results = dict(masked_pano=target, mask=mask)
         if tta:
             from inference.tta import run_tta
-            tta_result = run_tta(self.G, target, mask, inv_steps=inv_steps, tune_steps=tune_steps, lambda_struct=lambda_struct, w_radius=w_radius, w_stats=self._w_stats, device=self.device)
+            tta_result = run_tta(self.G, target, mask, inv_steps=inv_steps, tune_steps=tune_steps if tune_steps is not None else TUNE_STEPS['adapter'], lambda_struct=lambda_struct, w_radius=w_radius, w_stats=self._w_stats, device=self.device)
             panorama, w, log_s = tta_result['panorama'], tta_result['w'], tta_result['log_s']
             results.update(uncertainty=tta_result['uncertainty'], scale1=tta_result['scale1'], scale2=tta_result['scale2'])
         else:
-            inversion = w_projector.project(self.G, target, mask, num_steps=inv_steps, w_stats=self._w_stats, lambda_struct=lambda_struct, w_radius=w_radius, device=self.device)
+            inversion = w_projector.project(self.G, target, mask, num_steps=inv_steps, w_stats=self._w_stats, lambda_struct=lambda_struct, struct_crop=True, w_radius=w_radius, device=self.device)
             w, log_s = inversion.w, inversion.log_s
             generator = self.G
             if tune == 'adapter' and not get_s2r_adapter_parameters(generator):
                 tune = 'none'
-            if tune != 'none':
+            tune_steps = tune_steps if tune_steps is not None else TUNE_STEPS[tune]
+            if tune == 'pti':
+                generator, results['pti_steps'] = w_projector.pivotal_tuning(copy.deepcopy(self.G), w, log_s, target, mask, num_steps=tune_steps, device=self.device)
+            elif tune != 'none':
                 generator = w_projector.tune_generator(copy.deepcopy(self.G), w, log_s, target, mask, mode=tune, num_steps=tune_steps, lambda_struct=lambda_struct, device=self.device)
             with torch.no_grad():
                 panorama = generator.synthesis(w.repeat([1, self.G.num_ws, 1]), noise_mode='const') * torch.exp(log_s).view(-1, 1, 1, 1)
 
+        results.update(panorama=panorama, panorama_model=panorama, w=w, log_s=log_s)
         if composite_input:
-            panorama = mask * target + (1 - mask) * panorama
-        results.update(panorama=panorama, w=w, log_s=log_s)
+            measured, _mask = nfov_to_erp(image, vfov, linear=True, **placement)
+            measured = torch.from_numpy(measured.transpose(2, 0, 1)[None].copy()).to(self.device)
+            results['panorama'] = mask * measured + (1 - mask) * panorama
         return results
 
     def crop_forward_hemisphere(self, equirect: torch.Tensor, azimuth: float = 0.0) -> torch.Tensor:
@@ -207,7 +218,7 @@ class ValidationPipeline:
     def run(self,
             z: Optional[torch.Tensor] = None,
             input_path: Optional[str] = None,
-            vfov: float = 55.1,
+            vfov: Optional[float] = None,
             azimuth: float = 0.0,
             elevation: float = 0.0,
             roll: float = 0.0,
@@ -215,30 +226,39 @@ class ValidationPipeline:
             truncation_psi: float = 0.7,
             inv_steps: int = 450,
             tune: str = 'none',
-            tune_steps: int = 100,
+            tune_steps: Optional[int] = None,
             tta: bool = False,
+            composite_input: bool = True,
             save_intermediate: bool = False,
             lambda_struct: float = 1.0,
-            w_radius: float = 1.0) -> Dict:
+            w_radius: float = 1.0,
+            focal_mm: float = 23.0) -> Dict:
         """
         전체 파이프라인 실행
 
         Args:
             z: latent 벡터 (input_path가 없을 때만 사용)
             input_path: NFoV HDR 입력 경로. 없으면 랜덤 생성 (상대값)
-            vfov: 수직 화각 (도)
+            vfov: 수직 화각 (도). None이면 focal_mm과 입력 비율로 계산
             azimuth, elevation, roll: 카메라 방향 (라디안)
             output_path: 출력 파일 경로
             truncation_psi: 랜덤 생성의 truncation
-            inv_steps, tune, tune_steps, tta, lambda_struct, w_radius: estimate_from_nfov 참고
+            inv_steps, tune, tune_steps, tta, composite_input, lambda_struct, w_radius: estimate_from_nfov 참고
             save_intermediate: 중간 결과를 EXR로 저장
+            focal_mm: 렌즈 초점거리 (mm, 풀프레임 환산). vfov를 주면 쓰지 않음
 
         Returns:
             results: fisheye, panorama, cropped, upscaled, output_path, sr_check 등
         """
         if input_path is not None:
             print('Step 1: NFoV HDR 입력에서 파노라마 추정 중...')
-            results = self.estimate_from_nfov(read_hdr_cdm2(input_path), vfov, azimuth, elevation, roll, inv_steps=inv_steps, tune=tune, tune_steps=tune_steps, tta=tta, lambda_struct=lambda_struct, w_radius=w_radius)
+            image = read_hdr_cdm2(input_path)
+            if vfov is None:
+                vfov = image_vfov(image, focal_mm)
+            border = photo_border(image).mean()
+            if border > 0:
+                print(f'[입력] 사진 가장자리의 값이 0인 영역({border:.2%})은 찍히지 않은 곳으로 보고 모델 출력으로 채웁니다')
+            results = self.estimate_from_nfov(image, vfov, azimuth, elevation, roll, inv_steps=inv_steps, tune=tune, tune_steps=tune_steps, tta=tta, composite_input=composite_input, lambda_struct=lambda_struct, w_radius=w_radius)
         else:
             print('Step 1: 파노라마 생성 중 (입력 없음, 상대값)...')
             results = dict(panorama=self.generate_panorama(z, truncation_psi))
@@ -265,6 +285,14 @@ class ValidationPipeline:
         return results
 
 
+def image_vfov(image: np.ndarray, focal_mm: float) -> float:
+    """입력 사진의 비율과 풀프레임 환산 초점거리로 수직 화각(도)을 구하고 출력합니다."""
+    height, width = image.shape[:2]
+    vfov = focal_to_vfov(focal_mm, width / height)
+    print(f'[FOV] {focal_mm}mm, {width}×{height} → 수직 화각 {vfov:.1f}° (찍은 뒤 잘라낸 사진이면 맞지 않으니 수직 화각을 직접 지정하세요)')
+    return vfov
+
+
 def main():
     parser = argparse.ArgumentParser(description='NFoV HDR → 원형어안 HDR 변환 파이프라인')
 
@@ -279,31 +307,25 @@ def main():
 
     # NFoV 입력
     parser.add_argument('--input', type=str, default=None, help='NFoV HDR 입력 이미지 경로 (.exr, .hdr)')
-    parser.add_argument('--focal_mm', type=float, default=None, help='렌즈 초점거리 (mm, 풀프레임 환산). 미지정 시 대화형 입력')
+    parser.add_argument('--focal_mm', type=float, default=None, help='렌즈 초점거리 (mm, 풀프레임 환산). 수직 화각은 사진 비율에 맞춰 계산. 미지정 시 대화형 입력')
     parser.add_argument('--vfov', type=float, default=None, help='수직 화각 (도). 직접 지정 시 --focal_mm보다 우선')
     parser.add_argument('--az', type=float, default=0.0, help='카메라 방위각 (도, +오른쪽)')
     parser.add_argument('--el', type=float, default=0.0, help='카메라 고도각 (도, +위)')
     parser.add_argument('--roll', type=float, default=0.0, help='카메라 롤 (도, +시계 방향)')
     parser.add_argument('--inv_steps', type=int, default=450, help='Inversion 스텝 수 (기본값: 450)')
     parser.add_argument('--w_radius', type=float, default=1.0, help='w와 W 평균의 거리 상한, w_std 단위 (기본값: 1.0)')
-    parser.add_argument('--tune', type=str, default='none', choices=['none', 'adapter', 'all'], help='입력에 맞춘 Generator 튜닝 (기본값: none)')
-    parser.add_argument('--tune_steps', type=int, default=100, help='튜닝 스텝 수 (기본값: 100)')
+    parser.add_argument('--tune', type=str, default='none', choices=['none', 'adapter', 'all', 'pti'], help='입력에 맞춘 Generator 튜닝. pti는 StyleLight의 원래 방식 (기본값: none)')
+    parser.add_argument('--tune_steps', type=int, default=None, help='튜닝 스텝 수 (기본값: pti 350, 나머지 100)')
+    parser.add_argument('--composite', action=argparse.BooleanOptionalAction, default=True, help='입력 영역을 실측값으로 덮어쓰기 (기본값: 켬)')
     parser.add_argument('--tta', action='store_true', help='Test-Time Adaptation 사용 (새 도메인 전용)')
 
     args = parser.parse_args()
 
     # vFOV 결정: --vfov 직접 지정 > --focal_mm > 대화형 입력
-    vfov = 55.1
-    if args.input is not None:
-        if args.vfov is not None:
-            vfov = args.vfov
-        else:
-            focal_mm = args.focal_mm
-            if focal_mm is None:
-                focal_input = input('렌즈 초점거리 입력 (mm, 풀프레임 환산, 기본값 23): ').strip()
-                focal_mm = float(focal_input) if focal_input else 23.0
-            vfov = focal_to_vfov(focal_mm)
-            print(f'[FOV] {focal_mm}mm → vFOV={vfov:.1f}°')
+    focal_mm = args.focal_mm
+    if args.input is not None and args.vfov is None and focal_mm is None:
+        focal_input = input('렌즈 초점거리 입력 (mm, 풀프레임 환산, 기본값 23): ').strip()
+        focal_mm = float(focal_input) if focal_input else 23.0
 
     # 시드 설정
     if args.seed is not None:
@@ -314,7 +336,8 @@ def main():
     pipeline = ValidationPipeline.from_checkpoint(args.checkpoint, sr=args.sr, sr_model_path=args.sr_model, device=args.device)
     pipeline.run(
         input_path=args.input,
-        vfov=vfov,
+        vfov=args.vfov,
+        focal_mm=focal_mm,
         azimuth=math.radians(args.az),
         elevation=math.radians(args.el),
         roll=math.radians(args.roll),
@@ -325,6 +348,7 @@ def main():
         tune=args.tune,
         tune_steps=args.tune_steps,
         tta=args.tta,
+        composite_input=args.composite,
         save_intermediate=args.save_intermediate,
     )
 

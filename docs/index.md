@@ -6,22 +6,24 @@
 
 ## 프로젝트 개요
 
-23mm 렌즈(변경 가능)의 **단일 NFoV HDR 이미지**로부터 **360° HDR 파노라마를 추정**하고 전방 **180°를 원형어안 HDR**로 출력합니다. 입력 영역은 측정값을 따르고, 입력 밖은 모델 예측입니다.
+HDR 사진 한 장(풀프레임 환산 23mm, 가로 4:3)으로 **360° HDR 파노라마를 추정**하고 전방 **180°를 원형어안 HDR**로 출력합니다. 렌즈의 초점거리는 바꿀 수 있습니다. 입력 영역은 측정값을 따르고, 입력 밖은 모델 예측입니다.
+
+코드 구현과 로컬 검증은 마쳤지만 본 학습 전이라 학습된 가중치는 없습니다. 검증 상태는 [구현 결과](implementation/result.md)에 있습니다.
 
 ### 핵심 목표
 
 | 목표 | 설명 | 지표 |
 |------|------|------|
-| **DGP 정합성** | 주광 눈부심 확률 계산에 필요한 휘도 정합성 향상 | DGP 등급 정확도 |
-| **전이 구간 복원** | 300~1000 cd/m² 구간 복원 | RMSE_trans |
-| **수직 조도 정확도** | Ev 오차율 최소화 | < 10% (기준 오차 34.5~38.9%) |
+| **DGP 정합성** | 주광 눈부심 확률 계산에 필요한 휘도 정합성 향상 | 예측과 정답 DGP의 차이 (등급 정확도는 보조) |
+| **전이 구간 복원** | 300~1,000 cd/m² 구간 복원 | RMSE_trans |
+| **수직 조도 정확도** | Ev 오차율 최소화 | < 10% (구조 정보 없이 추정한 기준 오차는 중앙값 32.5~38.2%) |
 
 ### 주요 기술
 
 | 기술 | 설명 |
 |------|------|
 | **2-Stage 학습** | 합성 pseudo-HDR + 실사 HDR(구조) → Laval(물리 보정) |
-| **노출 정렬** | 입력 측정값 기준 이미지별 스케일 `s × G(w)` |
+| **노출 정렬** | 모델 출력에 입력 측정값으로 구한 이미지별 배율을 곱함 (`s × G(w)`) |
 | **S2R-Adapter** | 2-브랜치 도메인 적응 구조 (r1=1, r2=128) |
 | **DTAM** | 이중 임계값 적응형 마스킹 |
 | **Full FP32** | 높은 동적 범위를 위한 정밀도 유지 |
@@ -37,12 +39,12 @@
 | [프로젝트 소개](getting-started/overview.md) | StyleLight 배경 및 현재 프로젝트 목표 |
 | [환경 설정](getting-started/installation.md) | torch 2.7.1 + CUDA 12.8 환경 구성 (Linux/WSL2) |
 
-### 학습 가이드
+### 학습
 
 | 문서 | 설명 |
 |------|------|
-| [학습 실행](training/guide.md) | 전체 흐름, 클라우드 확인 목록, 한계 |
-| [Stage 1 데이터](training/data-stage1.md) | 선별, 변환 입력 규격, 검증 게이트 |
+| [학습 가이드](training/guide.md) | 전체 흐름, 클라우드 확인 목록, 한계 |
+| [Stage 1 데이터](training/data-stage1.md) | 선별, 변환 결과 규격, 검증 게이트 |
 | [CLI 레퍼런스](training/cli-reference.md) | 모든 명령어 옵션 |
 
 ### 구현
@@ -56,8 +58,8 @@
 
 | 문서 | 설명 |
 |------|------|
-| [S2R-Adapter](technical/s2r-adapter.md) | 2-브랜치 도메인 적응, 스케일 학습, TTA |
 | [DTAM 이론](technical/dtam.md) | 이중 임계값 적응형 마스킹 수식 및 원리 |
+| [S2R-Adapter](technical/s2r-adapter.md) | 2-브랜치 도메인 적응, 스케일 학습, TTA |
 | [마일스톤](technical/milestones.md) | 프로젝트 목표 및 단계별 정의 |
 | [통합 보고서](technical/integrated-report.md) | 이론, 아키텍처, 로드맵 통합 (Single Source of Truth) |
 
@@ -68,6 +70,8 @@
 ### 1. 환경 설정
 
 ```bash
+git clone https://github.com/BBG-BBee/Stylelight_edit.git
+cd Stylelight_edit
 conda create -n stylelight_cu128 python=3.10
 conda activate stylelight_cu128
 pip install torch==2.7.1+cu128 torchvision==0.22.1+cu128 --index-url https://download.pytorch.org/whl/cu128
@@ -76,20 +80,23 @@ pip install -r requirements.txt
 
 ### 2. Stage 1 학습 (구조 학습)
 
-pseudo-HDR 변환과 `ingest`는 [Stage 1 데이터](training/data-stage1.md)를 따릅니다.
+먼저 [Stage 1 데이터](training/data-stage1.md)에 따라 pseudo-HDR 변환과 `ingest`를 마칩니다.
 
 ```bash
-python train_stage1.py --data stage1_root --outdir training-runs-stage1 --batch 16 --batch-gpu 8
+python train_stage1.py --data stage1_root --outdir training-runs-stage1 --batch 16 --batch-gpu 4 --snap 25
 ```
 
 ### 3. Stage 2 학습 (물리 보정)
+
+본 학습 전에 손실 가중치를 짧게 비교해 `--lambda_gan` 값을 정해야 합니다([학습 가이드](training/guide.md) 6.5절).
 
 ```bash
 python precompute_inversion.py --stage1_ckpt stage1.pkl --data <Laval> \
     --split data_splits/laval_split.json --outdir pairs
 
 python train_stage2.py --stage1_ckpt stage1.pkl --data <Laval> --pairs pairs/pairs.npz \
-    --split data_splits/laval_split.json --outdir training-runs-stage2 --batch 8 --batch-gpu 4
+    --split data_splits/laval_split.json --outdir training-runs-stage2 --batch 8 --batch-gpu 4 \
+    --lambda_gan <고른 값>
 ```
 
 ### 4. 추론과 평가
@@ -142,11 +149,11 @@ Stylelight_edit/
 
 | 기술 | 목적 | 구현 위치 |
 |------|------|-----------|
-| **DTAM** | 전이 구간(300~1000 cd/m²)에 높은 학습 가중치 부여 | `training/dtam.py` |
+| **DTAM** | 전이 구간(300~1,000 cd/m²)에 높은 학습 가중치 부여 | `training/dtam.py` |
 | **PU21** | 물리적 휘도를 지각적으로 균일한 값으로 변환 | `training/pu21.py` |
 | **S2R-Adapter** | Stage 1 구조 보존하면서 효율적인 물리 보정 | `training/s2r_adapter.py` |
 | **스케일 학습** | `--learn_scales`로 scale1, scale2 학습 (선택) | `training/s2r_adapter.py` |
 | **TTA** | 불확실성 기반 동적 스케일 조절 (선택적) | `inference/tta.py` |
 | **Softplus** | 비음수 물리적 휘도 출력 보장 | `training/networks.py` |
-| **노출 정렬** | 입력 측정값 기준 이미지별 스케일 | `training/projectors/w_projector.py` |
+| **노출 정렬** | 모델 출력을 입력 측정값에 맞추는 이미지별 배율 | `training/projectors/w_projector.py` |
 | **Full FP32** | HDR 동적 범위 정밀하게 표현 | `train_stage1.py`, `train_stage2.py` |

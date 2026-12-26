@@ -180,6 +180,18 @@ class ProgressMonitor:
 
 #----------------------------------------------------------------------------
 
+def dataset_item_order(dataset, num_items):
+    """
+    통계를 낼 항목의 순서. 표본 가중치가 있으면 학습과 같은 비중이 되도록 고릅니다.
+
+    난수 없이 누적 가중치를 같은 간격으로 읽으므로 항상 같은 목록이 나옵니다. 비중이 큰 항목은 여러 번 나올 수 있습니다.
+    """
+    if not hasattr(dataset, 'get_sample_weights'):
+        return list(range(num_items))
+    cumulative = np.cumsum(dataset.get_sample_weights())
+    positions = (np.arange(num_items) + 0.5) / num_items * cumulative[-1]
+    return np.searchsorted(cumulative, positions, side='right').clip(max=len(dataset) - 1).tolist()
+
 def compute_feature_stats_for_dataset(opts, detector_url, detector_kwargs, rel_lo=0, rel_hi=1, batch_size=64, data_loader_kwargs=None, max_items=None, **stats_kwargs):
     dataset = dnnlib.util.construct_class_by_name(**opts.dataset_kwargs)
     if data_loader_kwargs is None:
@@ -192,6 +204,8 @@ def compute_feature_stats_for_dataset(opts, detector_url, detector_kwargs, rel_l
         # print('dataset:',dataset)
         # print('dataset.name:',dataset.name)
         args = dict(dataset_kwargs=opts.dataset_kwargs, detector_url=detector_url, detector_kwargs=detector_kwargs, stats_kwargs=stats_kwargs)
+        if hasattr(dataset, 'get_sample_weights'):
+            args['sampling'] = 'weighted' # 비중을 적용하지 않던 때의 캐시와 구분한다.
         md5 = hashlib.md5(repr(sorted(args.items())).encode('utf-8'))
         cache_tag = f'{dataset.name}-{get_feature_detector_name(detector_url)}-{md5.hexdigest()}'
         cache_file = dnnlib.make_cache_dir_path('gan-metrics', cache_tag + '.pkl')
@@ -226,7 +240,8 @@ def compute_feature_stats_for_dataset(opts, detector_url, detector_kwargs, rel_l
     print('re-compute features of the dataset...')
 
     # Main loop.
-    item_subset = [(i * opts.num_gpus + opts.rank) % num_items for i in range((num_items - 1) // opts.num_gpus + 1)]
+    order = dataset_item_order(dataset, num_items)
+    item_subset = [order[(i * opts.num_gpus + opts.rank) % num_items] for i in range((num_items - 1) // opts.num_gpus + 1)]
     for images, _labels in torch.utils.data.DataLoader(dataset=dataset, sampler=item_subset, batch_size=batch_size, **data_loader_kwargs):
         if images.shape[1] == 1:
             images = images.repeat([1, 3, 1, 1])

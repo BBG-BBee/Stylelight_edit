@@ -32,16 +32,16 @@ def _tree(root, counts=dict(structured3d=4, realsee=6, real=2)):
 
 
 def _dataset(root, **kwargs):
-    defaults = dict(target_height=32, target_width=64, use_tilt_augment=False, exposure_prob=0.0, xflip=False, use_labels=False)
+    defaults = dict(target_height=32, target_width=64, use_tilt_augment=False, yaw_augment=False, exposure_prob=0.0, xflip=False, use_labels=False)
     defaults.update(kwargs)
     return HDRMixedDataset(str(root), **defaults)
 
 
-def test_real_expands_by_yaw_bins_and_xflip(tmp_path):
+def test_items_are_files_and_xflip_doubles(tmp_path):
     _tree(str(tmp_path))
-    ds = _dataset(tmp_path, real_yaw_bins=12)
-    assert len(ds) == 4 + 6 + 2 * 12
-    assert len(_dataset(tmp_path, real_yaw_bins=12, xflip=True)) == 2 * len(ds)
+    ds = _dataset(tmp_path)
+    assert len(ds) == 4 + 6 + 2
+    assert len(_dataset(tmp_path, xflip=True)) == 2 * len(ds)
 
 
 def test_gain_is_applied(tmp_path):
@@ -52,18 +52,31 @@ def test_gain_is_applied(tmp_path):
     assert abs(img[:, :, 0].mean() - 20.0) < 1e-4
 
 
-def test_yaw_entries_roll_only_real(tmp_path):
+def test_yaw_is_a_lossless_random_roll_on_every_source(tmp_path):
     _tree(str(tmp_path))
-    ds = _dataset(tmp_path, real_yaw_bins=4)
-    real_idx = [i for i, e in enumerate(ds._entries) if e[1] == 'real' and e[0] == 'real/0.exr']
-    imgs = [ds._load_raw_image(i) for i in real_idx]
-    assert len(imgs) == 4
-    assert np.allclose(imgs[1], np.roll(imgs[0], 16, axis=2))
+    still, ds = _dataset(tmp_path), _dataset(tmp_path, yaw_augment=True)
+    for source in ('structured3d', 'realsee', 'real'):
+        idx = next(i for i, e in enumerate(ds._entries) if e[1] == source)
+        base = still._load_raw_image(idx)
+        shifts = set()
+        for _ in range(12):
+            img = ds._load_raw_image(idx)
+            matches = [s for s in range(64) if np.array_equal(img, np.roll(base, s, axis=2))]
+            assert len(matches) == 1
+            shifts.add(matches[0])
+        assert len(shifts) > 4
+
+
+def test_defaults_match_confirmed_plan(tmp_path):
+    _tree(str(tmp_path))
+    ds = HDRMixedDataset(str(tmp_path), target_height=32, target_width=64, use_labels=False)
+    assert ds.yaw_augment and not ds.use_tilt_augment
+    assert ds.DEFAULT_SHARES == dict(structured3d=0.46, realsee=0.46, real=0.08)
 
 
 def test_exposure_only_on_real(tmp_path):
     _tree(str(tmp_path))
-    ds = _dataset(tmp_path, exposure_prob=1.0, exposure_range=(0.5, 2.0), real_yaw_bins=1)
+    ds = _dataset(tmp_path, exposure_prob=1.0, exposure_range=(0.5, 2.0))
     values = []
     for i, entry in enumerate(ds._entries):
         img = ds._load_raw_image(i)
@@ -85,11 +98,13 @@ def test_sample_weights_hit_target_shares(tmp_path):
     assert 'real' in ds.sampling_report()
 
 
-def test_missing_source_renormalizes(tmp_path):
+def test_missing_source_is_an_error_unless_shares_leave_it_out(tmp_path):
     _tree(str(tmp_path), counts=dict(realsee=2, real=1))
-    with pytest.warns(UserWarning):
-        ds = _dataset(tmp_path)
-    assert abs(sum(ds._shares.values()) - 1) < 1e-9 and 'structured3d' not in ds._shares
+    with pytest.raises(IOError, match='structured3d'):
+        _dataset(tmp_path)
+    for shares in (dict(realsee=0.9, real=0.3), dict(structured3d=0, realsee=0.9, real=0.3)):
+        ds = _dataset(tmp_path, shares=shares)
+        assert ds._shares == pytest.approx(dict(realsee=0.75, real=0.25))
 
 
 def test_unknown_source_is_rejected(tmp_path):
@@ -163,11 +178,13 @@ def test_pair_dataset_returns_aligned_pairs_and_masks(tmp_path):
     assert pair['valid'].shape == (1, 32, 64) and pair['valid_d'].shape == (1, 32, 64)
     assert np.allclose(pair['img'], np.roll(np.where(np.arange(32)[None, :, None] < 28, 1, 0) * pair['img'], 0, axis=2))
     assert pair['valid'][0, 26:].sum() == 0  # 2픽셀 침식
-    assert pair['valid'][0, 25].all() and pair['valid_d'][0, 27].all() and pair['valid_d'][0, 28:].sum() == 0
+    assert pair['valid'][0, :26].all()
+    assert np.array_equal(pair['valid_d'], pair['valid'])  # 결손과 섞여 어두워진 줄은 판별자도 보지 않는다
     # xflip은 판별자용 이미지에만 적용된다.
     flipped_d, _, flipped = ds[3]
     assert np.allclose(flipped['img'], pair['img'])
     assert np.allclose(flipped_d, img_d[:, :, ::-1])
+    assert np.array_equal(flipped['valid_d'], pair['valid_d'][:, :, ::-1])
     batch = torch.utils.data.default_collate([ds[0], ds[1]])
     assert batch[2]['w'].shape == (2, 8) and batch[2]['log_s'].shape == (2,)
 
@@ -195,3 +212,29 @@ def test_pair_dataset_filters_split_and_worst(tmp_path):
     assert len(ds) == 3  # e는 쌍이 없어 제외
     worst = InversionPairDataset(str(data), pairs, split_json=str(split), split='train', drop_worst=0.34, tilt_prob=0.0, target_height=32, target_width=64, use_labels=False)
     assert len(worst) == 2
+
+
+def test_fid_real_statistics_follow_training_shares(tmp_path, monkeypatch):
+    """FID의 기준 분포도 학습과 같은 소스 비중이어야 합니다."""
+    from metrics import metric_utils
+    _tree(str(tmp_path), counts=dict(structured3d=30, realsee=60, real=2))
+    ds = _dataset(tmp_path)
+    order = metric_utils.dataset_item_order(ds, 1000)
+    assert order == metric_utils.dataset_item_order(ds, 1000) and max(order) < len(ds)
+    counts = np.bincount(order, minlength=len(ds))
+    sources = np.array([ds._entries[i][1] for i in range(len(ds))])
+    for source, share in ds.DEFAULT_SHARES.items():
+        assert abs(counts[sources == source].sum() / 1000 - share) < 0.01
+        assert np.ptp(counts[sources == source]) <= 1  # 소스 안에서는 고르게
+    assert set(metric_utils.dataset_item_order(ds, len(ds))) != set(range(len(ds)))
+    assert metric_utils.dataset_item_order([0] * 5, 5) == [0, 1, 2, 3, 4]  # 가중치가 없는 데이터셋은 그대로
+
+    seen = []
+    monkeypatch.setattr(metric_utils, 'get_feature_detector', lambda **kwargs: lambda images: seen.append(len(images)) or torch.zeros(len(images), 4))
+    kwargs = dict(class_name='training.dataset.HDRMixedDataset', path=str(tmp_path), target_height=32, target_width=64, use_labels=False)
+    asked = []
+    original = metric_utils.dataset_item_order
+    monkeypatch.setattr(metric_utils, 'dataset_item_order', lambda dataset, num_items: asked.append(original(dataset, num_items)) or asked[-1])
+    opts = metric_utils.MetricOptions(dataset_kwargs=kwargs, device=torch.device('cpu'), cache=False)
+    metric_utils.compute_feature_stats_for_dataset(opts, 'fake', {}, data_loader_kwargs=dict(num_workers=0), capture_mean_cov=True)
+    assert sum(seen) == len(ds) and len(asked[0]) == len(ds)

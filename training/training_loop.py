@@ -252,6 +252,7 @@ def training_loop(
     for phase in phases:
         phase.start_event = None
         phase.end_event = None
+        phase.timed = False # 이번 틱에서 두 이벤트가 모두 기록됐는지 여부.
         if (rank == 0) and use_cuda:
             phase.start_event = torch.cuda.Event(enable_timing=True)
             phase.end_event = torch.cuda.Event(enable_timing=True)
@@ -352,6 +353,7 @@ def training_loop(
                     nonfinite_steps += 1
             if phase.end_event is not None:
                 phase.end_event.record(torch.cuda.current_stream(device))
+                phase.timed = True
 
         # G_ema 업데이트.
         with torch.autograd.profiler.record_function('Gema'):
@@ -452,12 +454,13 @@ def training_loop(
                 stats_metrics.update(result_dict.results)
         del snapshot_data # 메모리 절약
 
-        # 통계 수집.
+        # 통계 수집. 재개 직후처럼 이번 틱에 실행되지 않은 정규화 단계는 시간을 보고하지 않습니다.
         for phase in phases:
             value = []
-            if (phase.start_event is not None) and (phase.end_event is not None):
+            if phase.timed:
                 phase.end_event.synchronize()
                 value = phase.start_event.elapsed_time(phase.end_event)
+                phase.timed = False
             training_stats.report0('Timing/' + phase.name, value)
         stats_collector.update()
         stats_dict = stats_collector.as_dict()

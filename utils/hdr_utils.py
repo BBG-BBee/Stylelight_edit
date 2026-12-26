@@ -1,6 +1,7 @@
 """HDR 이미지 처리 유틸리티"""
 import math
 import os
+import time
 
 import numpy as np
 import cv2
@@ -12,6 +13,8 @@ from skylibs import ezexr, hdrio
 WHITE_EFFICACY = 179.0
 LUMA_REC709 = (0.2126, 0.7152, 0.0722)
 LUMA_RADIANCE = (0.265, 0.670, 0.065)
+
+MIN_LUMINANCE = 1e-6  # cd/m². 이 값 이하는 측정값이 아니라 값이 없는 픽셀로 봅니다.
 
 
 def log_domain_resize(image_hdr: np.ndarray, target_h: int, target_w: int) -> np.ndarray:
@@ -42,17 +45,24 @@ def log_domain_resize(image_hdr: np.ndarray, target_h: int, target_w: int) -> np
     return np.maximum(np.exp(log_resized) - eps, 0.0)
 
 
-def focal_to_vfov(focal_mm: float, sensor_height: float = 24.0) -> float:
+FULL_FRAME_DIAGONAL = math.hypot(36.0, 24.0)  # mm
+
+
+def focal_to_vfov(focal_mm: float, aspect: float = 4 / 3) -> float:
     """
-    초점거리(mm)에서 수직 화각(°)을 계산
+    풀프레임 환산 초점거리(mm)와 사진 비율에서 수직 화각(°)을 계산
+
+    환산 초점거리는 센서 대각선을 풀프레임(43.27mm)에 맞춘 값이므로, 세로 크기는 비율에 따라 달라집니다.
+    찍은 뒤 잘라낸 사진에는 맞지 않습니다. 그때는 수직 화각을 직접 주어야 합니다.
 
     Args:
         focal_mm: 렌즈 초점거리 (mm, 풀프레임 환산)
-        sensor_height: 센서 세로 크기 (mm, 기본값: 풀프레임 24mm)
+        aspect: 사진의 너비 / 높이 (기본값: 가로 4:3). 세로로 찍은 4:3은 3/4
 
     Returns:
         vfov: 수직 화각 (도)
     """
+    sensor_height = FULL_FRAME_DIAGONAL / math.hypot(aspect, 1.0)
     return 2 * math.degrees(math.atan(sensor_height / (2 * focal_mm)))
 
 
@@ -62,6 +72,21 @@ def _convert_luma(rgb: np.ndarray, source: tuple, target: tuple) -> np.ndarray:
     y_target = rgb @ np.array(target, dtype=np.float32)
     ratio = np.where(y_target > 1e-12, y_source / np.maximum(y_target, 1e-12), 1.0)
     return rgb * ratio[..., None]
+
+
+def _retry_read(read, path: str, retries: int = 4) -> np.ndarray:
+    """
+    읽기에 실패하면 1, 2, 4초 기다렸다가 다시 읽습니다. 파일이 없으면 바로 오류를 냅니다.
+
+    WSL의 /mnt 읽기는 메모리가 부족하면 잠깐 실패합니다. 한 번의 실패로 긴 학습이 멈추지 않게 합니다.
+    """
+    for attempt in range(retries):
+        try:
+            return read(path)
+        except OSError:
+            if attempt == retries - 1 or not os.path.isfile(path):
+                raise
+            time.sleep(2 ** attempt)
 
 
 def read_hdr_cdm2(path: str, match_luminance: bool = True) -> np.ndarray:
@@ -78,9 +103,9 @@ def read_hdr_cdm2(path: str, match_luminance: bool = True) -> np.ndarray:
     """
     ext = os.path.splitext(path)[1].lower()
     if ext == '.exr':
-        rgb = ezexr.imread(path)
+        rgb = _retry_read(ezexr.imread, path)
     elif ext in ('.hdr', '.pic'):
-        rgb = hdrio._hdr_read(path) * WHITE_EFFICACY
+        rgb = _retry_read(hdrio._hdr_read, path) * WHITE_EFFICACY
         if match_luminance:
             rgb = _convert_luma(rgb, LUMA_RADIANCE, LUMA_REC709)
     else:
@@ -160,24 +185,61 @@ def erp_directions(height: int, width: int) -> np.ndarray:
     return np.stack([np.cos(lat_grid) * np.sin(lon_grid), np.sin(lat_grid), np.cos(lat_grid) * np.cos(lon_grid)], axis=-1)
 
 
+def _zero_pixels(image: np.ndarray) -> np.ndarray:
+    return np.maximum(image, 0.0) @ np.array(LUMA_REC709, dtype=np.float32) <= MIN_LUMINANCE
+
+
+def _weighted_mean(values: np.ndarray, weight: np.ndarray, average) -> tuple:
+    """average(축소나 보간)를 weight로 가중해 적용한다. (가중 평균, 남은 가중치)를 반환한다."""
+    total = average(weight)
+    return average(values * weight[..., None]) / np.maximum(total, 1e-6)[..., None], total
+
+
+def photo_border(image: np.ndarray) -> np.ndarray:
+    """
+    사진 가장자리와 이어진 값 0 영역 (H, W) bool. 렌즈 왜곡이나 기울기를 보정한 뒤 남는 검은 테두리입니다.
+
+    사진 안쪽에서 0으로 잘린 그림자는 넣지 않습니다. 가장자리에 닿은 그림자는 테두리와 구분할 수 없어 넣습니다.
+    """
+    _count, labels = cv2.connectedComponents(_zero_pixels(image).astype(np.uint8), connectivity=8)
+    is_border = np.zeros(_count, dtype=bool)
+    for edge in (labels[0], labels[-1], labels[:, 0], labels[:, -1]):
+        is_border[edge] = True
+    is_border[0] = False  # 0번은 값이 있는 픽셀
+    return is_border[labels]
+
+
 def nfov_to_erp(image: np.ndarray, vfov: float, azimuth: float = 0.0, elevation: float = 0.0,
-                roll: float = 0.0, erp_h: int = 512):
+                roll: float = 0.0, erp_h: int = 512, linear: bool = False):
     """
     NFoV 이미지를 ERP에 inverse mapping으로 배치한다. 마스크 안에는 구멍이 없다.
 
-    입력이 ERP 해상도보다 촘촘하면 같은 각해상도로 먼저 log_domain_resize 한다.
+    입력이 ERP 해상도보다 촘촘하면 같은 각해상도로 먼저 줄인다. 모델과 비교할 때는 정답과 같은 로그 평균을 쓰고,
+    결과에 덮어쓸 때는 선형 면적 평균(linear=True)을 쓴다. 로그 평균은 작은 광원을 어둡게 만들기 때문이다.
+
+    값이 0인 픽셀은 위치에 따라 다르게 다룬다.
+    - 가장자리와 이어진 0(photo_border): 찍히지 않은 곳이므로 마스크에서 뺀다.
+    - 안쪽의 0(잘린 그림자): 마스크에 남긴다. 선형 평균에는 0으로 넣고, 로그 평균에서는 뺀다. 로그 평균은 0이
+      조금만 섞여도 크게 낮아지기 때문이다. 절반 넘게 0인 자리는 0이 된다.
 
     Args:
         image: (H, W, 3) 원근 영상 (cd/m²)
         vfov: 수직 화각 (도). 수평 화각은 입력 비율에서 계산한다.
         azimuth, elevation, roll: 카메라 방향 (라디안)
         erp_h: ERP 높이 (너비는 2배)
+        linear: True면 선형 면적 평균으로 줄인다
 
     Returns:
         pano: (erp_h, 2*erp_h, 3) float32, 마스크 밖은 0
         mask: (erp_h, 2*erp_h) bool
     """
     in_h, in_w = image.shape[:2]
+    # 0이 없으면 weight는 None이고, 모든 픽셀을 그대로 평균한다.
+    weight = inside = None
+    zero = _zero_pixels(image)
+    if zero.any():
+        inside = (~photo_border(image)).astype(np.float32)
+        weight = inside if linear else (~zero).astype(np.float32)
     aspect = in_w / in_h
     tan_v = math.tan(math.radians(vfov) / 2)
     tan_h = tan_v * aspect
@@ -185,7 +247,19 @@ def nfov_to_erp(image: np.ndarray, vfov: float, azimuth: float = 0.0, elevation:
     target_h = max(2, int(round(2 * tan_v * erp_h / math.pi)))
     if in_h > target_h:
         target_w = max(2, int(round(target_h * aspect)))
-        image = log_domain_resize(image, target_h, target_w)
+        area = lambda values: cv2.resize(values, (target_w, target_h), interpolation=cv2.INTER_AREA)
+        if weight is not None:
+            values = np.maximum(image, 0.0).astype(np.float32)
+            if linear:
+                image, weight = _weighted_mean(values, weight, area)
+            else:
+                image, weight = _weighted_mean(np.log(np.maximum(values, MIN_LUMINANCE)), weight, area)
+                image = np.exp(image)
+            inside = area(inside)
+        elif linear:
+            image = cv2.resize(np.maximum(image, 0.0).astype(np.float32), (target_w, target_h), interpolation=cv2.INTER_AREA)
+        else:
+            image = log_domain_resize(image, target_h, target_w)
         in_h, in_w = image.shape[:2]
 
     right, up, forward = _camera_axes(azimuth, elevation, roll)
@@ -199,7 +273,13 @@ def nfov_to_erp(image: np.ndarray, vfov: float, azimuth: float = 0.0, elevation:
 
     map_x = ((nx + 1) / 2 * in_w - 0.5).astype(np.float32)
     map_y = ((1 - ny) / 2 * in_h - 0.5).astype(np.float32)
-    pano = cv2.remap(image.astype(np.float32), map_x, map_y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    remap = lambda values: cv2.remap(values.astype(np.float32), map_x, map_y, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    if weight is None:
+        pano = remap(image)
+    else:
+        pano, weight = _weighted_mean(image, weight, remap)
+        pano = pano * (weight >= 0.5)[..., None]
+        mask = mask & (remap(inside) >= 0.5)
     pano = pano * mask[..., None]
     return pano.astype(np.float32), mask
 

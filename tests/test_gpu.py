@@ -1,4 +1,5 @@
 """GPU 전용 확인. 클라우드에서 본 학습 전에 실행합니다: python -B -m pytest tests/test_gpu.py -q -s"""
+import copy
 import time
 
 import pytest
@@ -59,6 +60,31 @@ def test_inversion_is_exactly_reproducible():
     finally:
         torch.backends.cudnn.deterministic = deterministic
     assert torch.equal(runs[0], runs[1])
+
+
+def test_photo_inversion_is_exactly_reproducible():
+    """사진 영역만 잘라 VGG 입력 크기로 키우는 경로도 비트까지 같아야 평가의 재현성이 유지됩니다."""
+    G = Generator(z_dim=64, c_dim=0, w_dim=64, img_resolution=128, img_channels=3, mapping_kwargs=dict(num_layers=2),
+                  synthesis_kwargs=dict(num_fp16_res=0, conv_clamp=None, hdr_mode=True, output_scale=10.0, channel_base=1024, channel_max=32)).eval().requires_grad_(False).to(DEVICE)
+    target = torch.rand(1, 3, 128, 256, device=DEVICE) * 50
+    mask = torch.zeros(1, 1, 128, 256, device=DEVICE)
+    mask[:, :, 43:85, 102:154] = 1
+    stats = w_projector.compute_w_stats(G, DEVICE, num_samples=256)
+    deterministic = torch.backends.cudnn.deterministic
+    torch.backends.cudnn.deterministic = True
+    try:
+        runs = []
+        for _ in range(2):
+            torch.manual_seed(0)
+            runs.append(w_projector.project(G, target, mask, num_steps=30, w_stats=stats, struct_crop=True, device=DEVICE).w)
+        tuned = []
+        for _ in range(2):
+            tuned.append(w_projector.pivotal_tuning(copy.deepcopy(G), runs[0], torch.zeros(1, device=DEVICE), target, mask, num_steps=10, device=DEVICE)[0])
+    finally:
+        torch.backends.cudnn.deterministic = deterministic
+    assert torch.equal(runs[0], runs[1])
+    assert all(torch.equal(p, q) for p, q in zip(tuned[0].parameters(), tuned[1].parameters()))
+    assert any(not torch.equal(p, q) for p, q in zip(tuned[0].parameters(), G.parameters()))
 
 
 def test_full_resolution_step_with_regularization():
