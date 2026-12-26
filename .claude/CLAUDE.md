@@ -11,9 +11,11 @@ pseudo-HDR 변환(사용자) → ingest 파일럿 → 전량 ingest → 5090 확
 
 ## 구성과 검증 상태
 
-@docs/implementation/result.md
+@../docs/implementation/result.md
 
 ## 작업 전에 읽을 문서
+
+아래 경로는 저장소 맨 위 폴더 기준이다.
 
 | 작업 | 문서 |
 |------|------|
