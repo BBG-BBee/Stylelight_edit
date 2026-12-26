@@ -129,7 +129,7 @@ $$\mathcal{L}_{phys} = \frac{\sum_{valid} \sin\theta \cdot W_{DTAM}(Y_{gt}) \cdo
 | 데이터 선별 | 완료. 소스별 목록은 [`data_splits/selection/`](data_splits/selection/)에 있습니다 (Structured3D 8,969장, Realsee3D 16,238장, 실사 HDR 120장) |
 | Stage 1, Stage 2, 추론, 평가 | 구현 완료. RTX 4070 Laptop에서 소형 해상도로 전 경로 확인. 저조도와 천장 광원 점검의 집계 코드는 아직 없습니다 |
 | 테스트 | CPU 266건(SwinIR 가중치 포함), GPU 전용 6건 모두 통과 |
-| pseudo-HDR 변환 | 진행 전 (사용자 작업) |
+| pseudo-HDR 변환과 ingest | 완료. 25,315장과 실사 검증 12장, 거부된 파일 없음. 게이트는 감수하기로 한 하이라이트만 미달 |
 | 본 학습 | 진행 전. RTX 5090(32GB) 클라우드에서 실행 예정 |
 
 로컬 검증 중 기본 손실 가중치에서는 L_phys가 줄지 않았습니다. 덜 학습된 G로 잰 값이므로, Stage 2 본 학습 전에 손실 가중치 파일럿을 해야 합니다([학습 가이드](docs/training/guide.md) 6.5절). 검증 상세는 [구현 결과](docs/implementation/result.md)에 있습니다.
