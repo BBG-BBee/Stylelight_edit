@@ -11,7 +11,7 @@
       
       
       
-        <link rel="prev" href="../training/guide.html">
+        <link rel="prev" href="../training/cli-reference.html">
       
       
         <link rel="next" href="result.html">
@@ -260,7 +260,7 @@
   
     
   
-  학습 가이드
+  학습
 
         </a>
       </li>
@@ -393,8 +393,6 @@
       
         
       
-        
-      
     
     
     
@@ -496,34 +494,6 @@
 
               
             
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../getting-started/faq.html" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    FAQ
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
           </ul>
         </nav>
       
@@ -539,6 +509,10 @@
   
     
     
+      
+        
+      
+        
       
         
       
@@ -565,7 +539,7 @@
   <span class="md-ellipsis">
     
   
-    학습 가이드
+    학습
   
 
     
@@ -581,7 +555,7 @@
             <span class="md-nav__icon md-icon"></span>
             
   
-    학습 가이드
+    학습
   
 
           </label>
@@ -601,7 +575,63 @@
   <span class="md-ellipsis">
     
   
-    학습 실행
+    학습 가이드
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../training/data-stage1.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Stage 1 데이터
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../training/cli-reference.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    CLI 레퍼런스
   
 
     
@@ -1630,22 +1660,72 @@
 
 
 <h1 id="hdr">물리적 정합성 기반 HDR 파노라마 생성 모델 구현 계획<a class="headerlink" href="#hdr" title="Permanent link">&para;</a></h1>
+<div class="admonition note">
+<p class="admonition-title">이력 문서</p>
+<p>이 문서는 초기 구현 계획입니다. 사실 오류만 정정했고, 구조는 당시 그대로입니다. 현재 설계와 절차는 <a href="../technical/integrated-report.html">통합 보고서</a>와 <a href="../training/guide.html">학습 가이드</a>를 따르세요.</p>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>초기 계획</th>
+<th>현재</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Stage 1 데이터</td>
+<td>S2R-HDR</td>
+<td>Structured3D, Realsee3D, 실사 HDR. S2R-HDR은 ERP가 아니어서 제외</td>
+</tr>
+<tr>
+<td>Stage 1 손실</td>
+<td>GAN + LPIPS</td>
+<td>GAN + R1 + PL. 랜덤 z에는 짝이 없음</td>
+</tr>
+<tr>
+<td>G 출력</td>
+<td>ToRGB마다 Softplus (<code>ToRGBLayerHDR</code>)</td>
+<td>ToRGB는 선형, 합산 후 Softplus 1회</td>
+</tr>
+<tr>
+<td>L_phys 짝</td>
+<td>정의 없음</td>
+<td>Inversion 사전 계산</td>
+</tr>
+<tr>
+<td>절대 휘도</td>
+<td>G가 직접 출력</td>
+<td>이미지별 노출 정렬 <code>s × G(w)</code></td>
+</tr>
+<tr>
+<td>진입점</td>
+<td><code>train.py</code> 수정</td>
+<td><code>train.py</code> 삭제, <code>train_stage1.py</code>, <code>train_stage2.py</code></td>
+</tr>
+<tr>
+<td>환경</td>
+<td>torch 2.1 + CUDA 12.1</td>
+<td>torch 2.7.1 + CUDA 12.8</td>
+</tr>
+</tbody>
+</table>
+</div>
 <h2 id="1">1. 프로젝트 개요<a class="headerlink" href="#1" title="Permanent link">&para;</a></h2>
 <h3 id="11">1.1 목표<a class="headerlink" href="#11" title="Permanent link">&para;</a></h3>
-<p>23mm 렌즈(약 63° 화각)로 촬영한 단일 NFoV HDR 이미지로부터 180° 반구형 HDR 파노라마를 생성하는 것이 목표입니다. 생성된 파노라마는 건축 조명 설계에서 사용하는 DGP(주광 눈부심 확률) 계산에 활용되므로, 물리적으로 정확한 휘도값을 출력해야 합니다.</p>
+<p>단일 NFoV HDR 이미지(실행 시 초점거리 입력)로부터 180° 반구형 HDR 파노라마를 생성하는 것이 목표입니다. 생성된 파노라마는 건축 조명 설계에서 사용하는 DGP(주광 눈부심 확률) 계산에 활용되므로, 물리적으로 정확한 휘도값을 출력해야 합니다.</p>
 <h3 id="12">1.2 핵심 요구사항<a class="headerlink" href="#12" title="Permanent link">&para;</a></h3>
 <p>기존 StyleLight 모델은 시각적 품질에 초점을 맞추어 톤매핑된 LDR 이미지를 생성합니다. 하지만 DGP 계산을 위해서는 절대 휘도(cd/m²) 단위의 물리적으로 정확한 HDR 출력이 필요합니다. 특히 300~1000 cd/m² 범위의 "전이 구간"에서 휘도 정확도가 DGP 계산 결과에 큰 영향을 미칩니다.</p>
 <h3 id="13">1.3 환경 정보<a class="headerlink" href="#13" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>GPU</strong>: RTX 5090 클라우드 대여 예정</li>
-<li><strong>데이터셋</strong>: 사용자가 직접 다운로드 (S2R-HDR, Laval Photometric)</li>
+<li><strong>데이터셋</strong>: 사용자가 직접 다운로드 (당시 S2R-HDR, Laval Photometric)</li>
 <li><strong>초해상도 모델</strong>: SwinIR 사용 예정</li>
 <li><strong>평가 도구</strong>: evalglare는 사용자가 직접 실행 (원형어안 HDR 파일 출력까지만 구현)</li>
 </ul>
 <hr />
 <h2 id="2">2. 기술적 배경<a class="headerlink" href="#2" title="Permanent link">&para;</a></h2>
 <h3 id="21">2.1 왜 기존 방식이 문제인가<a class="headerlink" href="#21" title="Permanent link">&para;</a></h3>
-<p>기존 StyleLight는 HDR 이미지를 톤매핑하여 [-1, 1] 범위로 정규화합니다. 이 과정에서 물리적 휘도 정보가 손실됩니다. 또한 FP16 혼합 정밀도를 사용하여 고휘도 영역(10,000 cd/m² 이상)에서 오버플로우가 발생할 수 있습니다.</p>
+<p>기존 StyleLight는 HDR 이미지를 톤매핑하여 [-1, 1] 범위로 정규화합니다. 이 과정에서 물리적 휘도 정보가 손실됩니다. 또한 FP16 혼합 정밀도의 최대값은 65,504로, 이보다 높은 휘도에서 오버플로우가 발생할 수 있습니다.</p>
 <h3 id="22-dtam">2.2 DTAM (이중 임계값 적응형 마스킹)<a class="headerlink" href="#22-dtam" title="Permanent link">&para;</a></h3>
 <p>DGP 계산에서 가장 중요한 휘도 구간은 300~1000 cd/m²입니다. 이 "전이 구간"에서의 오차가 DGP 등급 분류에 결정적인 영향을 미칩니다. DTAM은 이 구간에 더 높은 학습 가중치를 부여하여 모델이 해당 영역을 정확하게 학습하도록 유도합니다.</p>
 <p>가중치 함수는 세 구간으로 나뉩니다:
@@ -1666,10 +1746,10 @@
 <h3 id="m1">M1: 인프라 구축 및 데이터 파이프라인<a class="headerlink" href="#m1" title="Permanent link">&para;</a></h3>
 <h4 id="_1">데이터 로더 수정<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h4>
 <p>기존 데이터 로더는 HDR 이미지를 톤매핑하여 LDR로 변환합니다. 물리적 휘도를 보존하려면 톤매핑 없이 원본 HDR 값을 그대로 로드해야 합니다.</p>
-<p>새로운 <code>HDRPhysicalDataset</code> 클래스를 추가하여 EXR/HDR 파일을 FP32 정밀도로 직접 로드합니다. 이 로더는 선형 휘도 스케일을 유지하며, 음수 값 제거와 Lanczos 리샘플링만 수행합니다.</p>
+<p>새로운 <code>HDRPhysicalDataset</code> 클래스를 추가하여 EXR/HDR 파일을 FP32 정밀도로 직접 로드합니다. 이 로더는 선형 휘도 스케일을 유지하며, 음수 값 제거와 로그 도메인 리사이즈를 수행합니다(기하평균이므로 피크와 에너지가 줄어듭니다). Stage 1에서는 카메라 기울기 증강(azimuth ±π, elevation ±15°, roll ±7.5°)을 적용하고, 추론 시 LFOV HDR 입력도 동일한 log-domain 다운스케일을 적용합니다.</p>
 <h4 id="_2">데이터셋 전처리 파이프라인<a class="headerlink" href="#_2" title="Permanent link">&para;</a></h4>
 <p>S2R-HDR과 Laval 데이터셋을 학습에 적합한 형태로 변환하는 전처리 스크립트를 작성합니다. 모든 이미지를 512×1024 Equirectangular 형식으로 통일하고, FP32 EXR로 저장합니다.</p>
-<p>Laval 데이터셋의 경우 HDR 파일 헤더에 포함된 노출값(EXPOSURE)을 읽어 절대 휘도 스케일로 변환합니다.</p>
+<p>Laval 데이터셋은 EXR로 제공되어 값을 그대로 씁니다. <code>.hdr</code> 입력은 <code>×179/EXPOSURE</code>로 변환합니다.</p>
 <hr />
 <h3 id="m2">M2: 모델 아키텍처 수정<a class="headerlink" href="#m2" title="Permanent link">&para;</a></h3>
 <h4 id="_3">출력층 활성화 함수 변경<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h4>
@@ -1691,7 +1771,7 @@
 <hr />
 <h3 id="m4-stage-2">M4: Stage 2 학습 (물리 보정)<a class="headerlink" href="#m4-stage-2" title="Permanent link">&para;</a></h3>
 <h4 id="dtam">DTAM 가중치 함수 구현<a class="headerlink" href="#dtam" title="Permanent link">&para;</a></h4>
-<p><code>training/dtam.py</code>에 DTAM 클래스를 구현합니다. 입력 휘도에 따라 가중치를 계산하며, 전이 구간(300~1000 cd/m²)에서 가중치가 점진적으로 증가하는 S자 곡선을 따릅니다.</p>
+<p><code>training/dtam.py</code>에 DTAM 클래스를 구현합니다. 입력 휘도에 따라 가중치를 계산하며, 전이 구간(300~1000 cd/m²)에서 가중치가 이차 함수로 증가합니다.</p>
 <p>기본 파라미터는 T_onset=300, T_peak=1000, α=9.0, γ=2.0입니다. 이 값들은 DGP 계산의 특성에 맞게 설정되었으며, 필요에 따라 조정할 수 있습니다.</p>
 <h4 id="pu21">PU21 인코딩 구현<a class="headerlink" href="#pu21" title="Permanent link">&para;</a></h4>
 <p><code>training/pu21.py</code>에 PU21 인코더를 구현합니다. 물리적 휘도를 지각적으로 균일한 값으로 변환하여 손실 함수가 인간 시각 특성에 맞게 오차를 측정하도록 합니다.</p>
@@ -1877,7 +1957,7 @@
       <nav class="md-footer__inner md-grid" aria-label="하단/푸터" >
         
           
-          <a href="../training/guide.html" class="md-footer__link md-footer__link--prev" aria-label="이전: 학습 실행">
+          <a href="../training/cli-reference.html" class="md-footer__link md-footer__link--prev" aria-label="이전: CLI 레퍼런스">
             <div class="md-footer__button md-icon">
               
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
@@ -1887,7 +1967,7 @@
                 이전
               </span>
               <div class="md-ellipsis">
-                학습 실행
+                CLI 레퍼런스
               </div>
             </div>
           </a>

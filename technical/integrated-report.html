@@ -258,7 +258,7 @@
   
     
   
-  학습 가이드
+  학습
 
         </a>
       </li>
@@ -391,8 +391,6 @@
       
         
       
-        
-      
     
     
     
@@ -494,34 +492,6 @@
 
               
             
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../getting-started/faq.html" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    FAQ
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
           </ul>
         </nav>
       
@@ -537,6 +507,10 @@
   
     
     
+      
+        
+      
+        
       
         
       
@@ -563,7 +537,7 @@
   <span class="md-ellipsis">
     
   
-    학습 가이드
+    학습
   
 
     
@@ -579,7 +553,7 @@
             <span class="md-nav__icon md-icon"></span>
             
   
-    학습 가이드
+    학습
   
 
           </label>
@@ -599,7 +573,63 @@
   <span class="md-ellipsis">
     
   
-    학습 실행
+    학습 가이드
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../training/data-stage1.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Stage 1 데이터
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../training/cli-reference.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    CLI 레퍼런스
   
 
     
@@ -1035,7 +1065,7 @@
   <a href="#23-23mm" class="md-nav__link">
     <span class="md-ellipsis">
       
-        2.3 23mm 협각 렌즈의 한계
+        2.3 23mm 렌즈의 시야 한계
       
     </span>
   </a>
@@ -1082,10 +1112,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#33-full-fp32" class="md-nav__link">
+  <a href="#33-fp32-tf32" class="md-nav__link">
     <span class="md-ellipsis">
       
-        3.3 Full FP32 정밀도 정책
+        3.3 정밀도 정책: FP32 저장, TF32 계산
       
     </span>
   </a>
@@ -1097,6 +1127,17 @@
     <span class="md-ellipsis">
       
         3.4 출력층 활성화 함수 변경
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#35" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.5 판별자 입력 도메인
       
     </span>
   </a>
@@ -1132,10 +1173,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#42-mathcall_consist" class="md-nav__link">
+  <a href="#42" class="md-nav__link">
     <span class="md-ellipsis">
       
-        4.2 구조적 일관성 손실 (\(\mathcal{L}_{Consist}\))
+        4.2 구조적 일관성 손실
       
     </span>
   </a>
@@ -1147,6 +1188,28 @@
     <span class="md-ellipsis">
       
         4.3 DTAM (이중 임계값 적응형 마스킹)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#44" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4.4 이미지별 노출 정렬
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#45" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4.5 초점 마스킹 역전환
       
     </span>
   </a>
@@ -1210,10 +1273,10 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#61-s2r-hdr-synthetic-to-real-hdr" class="md-nav__link">
+  <a href="#61-stage-1" class="md-nav__link">
     <span class="md-ellipsis">
       
-        6.1 S2R-HDR (Synthetic to Real HDR)
+        6.1 Stage 1 데이터
       
     </span>
   </a>
@@ -1221,10 +1284,21 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#62-laval-photometric-indoor-hdr" class="md-nav__link">
+  <a href="#62-laval-photometric-indoor" class="md-nav__link">
     <span class="md-ellipsis">
       
-        6.2 Laval Photometric Indoor HDR
+        6.2 Laval Photometric Indoor
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#63" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6.3 다운스케일 방식
       
     </span>
   </a>
@@ -1244,45 +1318,6 @@
       
     </span>
   </a>
-  
-    <nav class="md-nav" aria-label="7. 연구 개발 로드맵">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#milestone-13-stage-1" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Milestone 1~3: 기반 구축 및 Stage 1
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#milestone-4-stage-2" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Milestone 4: Stage 2 학습
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#milestone-5" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Milestone 5: 검증 파이프라인
-      
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
   
 </li>
       
@@ -1342,6 +1377,67 @@
     <span class="md-ellipsis">
       
         S2R-Adapter 구현 상세
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#10" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        10. 측정된 한계와 미확인 항목
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="10. 측정된 한계와 미확인 항목">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#101" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        10.1 절대 휘도
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#102-ev" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        10.2 휘도 구간별 수직 조도(Ev) 기여
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#103" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        10.3 로그 축소 편향
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#104" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        10.4 미확인 항목
       
     </span>
   </a>
@@ -1472,7 +1568,7 @@
   <a href="#23-23mm" class="md-nav__link">
     <span class="md-ellipsis">
       
-        2.3 23mm 협각 렌즈의 한계
+        2.3 23mm 렌즈의 시야 한계
       
     </span>
   </a>
@@ -1519,10 +1615,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#33-full-fp32" class="md-nav__link">
+  <a href="#33-fp32-tf32" class="md-nav__link">
     <span class="md-ellipsis">
       
-        3.3 Full FP32 정밀도 정책
+        3.3 정밀도 정책: FP32 저장, TF32 계산
       
     </span>
   </a>
@@ -1534,6 +1630,17 @@
     <span class="md-ellipsis">
       
         3.4 출력층 활성화 함수 변경
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#35" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        3.5 판별자 입력 도메인
       
     </span>
   </a>
@@ -1569,10 +1676,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#42-mathcall_consist" class="md-nav__link">
+  <a href="#42" class="md-nav__link">
     <span class="md-ellipsis">
       
-        4.2 구조적 일관성 손실 (\(\mathcal{L}_{Consist}\))
+        4.2 구조적 일관성 손실
       
     </span>
   </a>
@@ -1584,6 +1691,28 @@
     <span class="md-ellipsis">
       
         4.3 DTAM (이중 임계값 적응형 마스킹)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#44" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4.4 이미지별 노출 정렬
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#45" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4.5 초점 마스킹 역전환
       
     </span>
   </a>
@@ -1647,10 +1776,10 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#61-s2r-hdr-synthetic-to-real-hdr" class="md-nav__link">
+  <a href="#61-stage-1" class="md-nav__link">
     <span class="md-ellipsis">
       
-        6.1 S2R-HDR (Synthetic to Real HDR)
+        6.1 Stage 1 데이터
       
     </span>
   </a>
@@ -1658,10 +1787,21 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#62-laval-photometric-indoor-hdr" class="md-nav__link">
+  <a href="#62-laval-photometric-indoor" class="md-nav__link">
     <span class="md-ellipsis">
       
-        6.2 Laval Photometric Indoor HDR
+        6.2 Laval Photometric Indoor
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#63" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        6.3 다운스케일 방식
       
     </span>
   </a>
@@ -1681,45 +1821,6 @@
       
     </span>
   </a>
-  
-    <nav class="md-nav" aria-label="7. 연구 개발 로드맵">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#milestone-13-stage-1" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Milestone 1~3: 기반 구축 및 Stage 1
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#milestone-4-stage-2" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Milestone 4: Stage 2 학습
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#milestone-5" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Milestone 5: 검증 파이프라인
-      
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
   
 </li>
       
@@ -1790,6 +1891,67 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#10" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        10. 측정된 한계와 미확인 항목
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="10. 측정된 한계와 미확인 항목">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#101" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        10.1 절대 휘도
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#102-ev" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        10.2 휘도 구간별 수직 조도(Ev) 기여
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#103" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        10.3 로그 축소 편향
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#104" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        10.4 미확인 항목
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1809,12 +1971,12 @@
 
 <h1 id="_1">통합 연구 보고서<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h1>
 <blockquote>
-<p>물리적 정합성 확보를 위한 고해상도 HDR 파노라마 생성 모델 (Rev. 1.2)</p>
+<p>물리적 정합성 확보를 위한 고해상도 HDR 파노라마 생성 모델 (Rev. 2.0)</p>
 </blockquote>
 <hr />
 <h2 id="1">1. 서론 및 문서 통합 전략<a class="headerlink" href="#1" title="Permanent link">&para;</a></h2>
 <h3 id="11">1.1 프로젝트 배경<a class="headerlink" href="#11" title="Permanent link">&para;</a></h3>
-<p>본 프로젝트는 제한된 시야(Narrow-Field-of-View, NFoV)를 가진 단일 HDR 이미지로부터 물리적으로 정확한 180도 광각 HDR 파노라마를 생성하여, 신뢰할 수 있는 <strong>주광 눈부심 확률(Daylight Glare Probability, DGP)</strong> 시뮬레이션을 수행하는 것을 목표로 한다.</p>
+<p>본 프로젝트는 제한된 시야(Narrow-Field-of-View, NFoV)를 가진 단일 HDR 이미지로부터 360도 HDR 파노라마를 추정하고 전방 180도를 원형어안으로 출력하여, <strong>주광 눈부심 확률(Daylight Glare Probability, DGP)</strong> 시뮬레이션에 활용하는 것을 목표로 한다. 입력 밖 영역은 모델 예측이므로 절대 휘도의 정확도에는 한계가 있으며, 측정값은 제10장에 정리했다.</p>
 <h3 id="12">1.2 문서 통합 구조<a class="headerlink" href="#12" title="Permanent link">&para;</a></h3>
 <p>이 통합 보고서는 향후 프로젝트 진행의 <strong>단일 진실 공급원(Single Source of Truth)</strong> 역할을 수행하며, 이론적 배경부터 구체적인 코드 구현 레벨의 전략까지 포괄한다.</p>
 <p><strong>통합된 내용:</strong></p>
@@ -1827,7 +1989,7 @@
 </thead>
 <tbody>
 <tr>
-<td>이론 및 아키텍쳐 정의서</td>
+<td>이론 및 아키텍처 정의서</td>
 <td>제2~3장</td>
 </tr>
 <tr>
@@ -1839,8 +2001,12 @@
 <td>제7장 로드맵</td>
 </tr>
 <tr>
-<td>S2R-HDR 및 Laval 데이터셋 스펙</td>
+<td>Stage 1 데이터 구성 및 Laval 스펙</td>
 <td>제6장 데이터 파이프라인</td>
+</tr>
+<tr>
+<td>코드 검증과 실측 결과</td>
+<td>제10장 한계</td>
 </tr>
 </tbody>
 </table>
@@ -1850,16 +2016,16 @@
 <p>DGP는 단순한 시각적 불쾌감을 넘어, 조명 환경의 물리적 에너지가 인간의 생리적 반응에 미치는 영향을 정량화한 지표이다.</p>
 <p><strong>DGP 수식:</strong></p>
 <div class="arithmatex">\[DGP = 5.87 \cdot 10^{-5} \cdot E_v + 9.18 \cdot 10^{-2} \cdot \log_{10} \left( 1 + \sum_{i} \frac{L_{s,i}^2 \cdot \omega_{s,i}}{E_v^{a_1} \cdot P_i^{a_2}} \right) + 0.16\]</div>
-<h4 id="211-e_v-adaptation">2.1.1 수직 조도(<span class="arithmatex">\(E_v\)</span>)와 순응(Adaptation)의 관계<a class="headerlink" href="#211-e_v-adaptation" title="Permanent link">&para;</a></h4>
+<h4 id="211-ev-adaptation">2.1.1 수직 조도(Ev)와 순응(Adaptation)의 관계<a class="headerlink" href="#211-ev-adaptation" title="Permanent link">&para;</a></h4>
 <p>수식에서 <span class="arithmatex">\(E_v\)</span>는 <strong>로그 항의 분모</strong>에 위치한다는 점이 중요하다.</p>
 <ul>
 <li>인간의 눈은 주변 환경의 밝기(<span class="arithmatex">\(E_v\)</span>)에 <strong>순응(Adaptation)</strong></li>
 <li>순응 레벨이 높을수록 동일한 강도의 광원에 대해 덜 민감하게 반응</li>
-<li>이는 <strong>베버-페히너 법칙(Weber-Fechner Law)</strong>을 반영</li>
+<li>이는 <strong>베버-페히너 법칙</strong>(Weber-Fechner Law)을 반영</li>
 </ul>
 <div class="admonition danger">
 <p class="admonition-title">핵심 문제점</p>
-<p>생성 모델이 벽면이나 창문의 확산광을 실제보다 어둡게 생성하면 (예: 300 → 100 <span class="arithmatex">\(cd/m^2\)</span>), <span class="arithmatex">\(E_v\)</span> 값이 급격히 감소하고 DGP가 폭발적으로 증가하여 <strong>거짓 양성(False Positive)</strong> 결과를 초래한다.</p>
+<p>생성 모델이 벽면이나 창문의 확산광을 실제보다 어둡게 생성하면 (예: 300 → 100 <span class="arithmatex">\(cd/m^2\)</span>), <span class="arithmatex">\(E_v\)</span>가 감소하고 로그 항이 커져 DGP가 실제보다 높게 나오는 <strong>거짓 양성(False Positive)</strong> 결과가 생길 수 있다.</p>
 </div>
 <h3 id="22">2.2 기존 컴퓨터 비전 모델의 한계<a class="headerlink" href="#22" title="Permanent link">&para;</a></h3>
 <p>현재 주류 생성형 AI 모델들(Stable Diffusion, Midjourney 등)은 8-bit RGB 이미지(LDR)를 기반으로 학습된다.</p>
@@ -1885,8 +2051,8 @@
 </tr>
 </tbody>
 </table>
-<h3 id="23-23mm">2.3 23mm 협각 렌즈의 한계<a class="headerlink" href="#23-23mm" title="Permanent link">&para;</a></h3>
-<p>건축 현장에서 흔히 사용되는 23mm 광각 렌즈는 약 <strong>63°의 시야각(FoV)</strong>을 가진다.</p>
+<h3 id="23-23mm">2.3 23mm 렌즈의 시야 한계<a class="headerlink" href="#23-23mm" title="Permanent link">&para;</a></h3>
+<p>모바일 카메라에서 흔히 사용되는 풀프레임 환산 23mm 렌즈는 가로 4:3 사진에서 약 58.9°의 <strong>수직 시야각</strong>(vFOV)을 가진다.</p>
 <table>
 <thead>
 <tr>
@@ -1897,7 +2063,7 @@
 <tbody>
 <tr>
 <td><strong>누락된 데이터</strong></td>
-<td>전체 반구 면적의 약 80% 이상 누락</td>
+<td>전방 반구 입체각의 약 82%가 프레임 밖</td>
 </tr>
 <tr>
 <td><strong>광원 누락</strong></td>
@@ -1905,14 +2071,14 @@
 </tr>
 <tr>
 <td><strong><span class="arithmatex">\(E_v\)</span> 과소평가</strong></td>
-<td>누락된 영역의 빛 에너지가 적분에서 제외되어 실제의 1/5 수준</td>
+<td>Laval에서 NFoV(58.9°, 4:3)가 담는 <span class="arithmatex">\(E_v\)</span>는 중앙값 28% (p10 12.7%, p90 53.7%)</td>
 </tr>
 </tbody>
 </table>
 <hr />
 <h2 id="3">3. 아키텍처 정의<a class="headerlink" href="#3" title="Permanent link">&para;</a></h2>
 <h3 id="31-stylegan2">3.1 기반 모델 선정: StyleGAN2<a class="headerlink" href="#31-stylegan2" title="Permanent link">&para;</a></h3>
-<p>최근 Diffusion Model이 트렌드이지만, 본 연구에서는 <strong>StyleGAN2 (StyleLight 변형)</strong>를 채택한다.</p>
+<p>최근 Diffusion Model이 트렌드이지만, 본 연구에서는 <strong>StyleGAN2</strong>(StyleLight 변형)를 채택한다.</p>
 <table>
 <thead>
 <tr>
@@ -1936,12 +2102,12 @@
 </tbody>
 </table>
 <h3 id="32">3.2 목표 해상도<a class="headerlink" href="#32" title="Permanent link">&para;</a></h3>
-<p><strong><span class="arithmatex">\(512 \times 1024\)</span> (Equirectangular Format)</strong> Native 출력</p>
+<p><strong><span class="arithmatex">\(512 \times 1024\)</span> (Equirectangular Projection, ERP)</strong> Native 출력</p>
 <ul>
 <li>기존 StyleLight (<span class="arithmatex">\(256 \times 512\)</span>)보다 상향</li>
 <li>1:2 비율의 비정사각형 데이터</li>
 </ul>
-<h3 id="33-full-fp32">3.3 Full FP32 정밀도 정책<a class="headerlink" href="#33-full-fp32" title="Permanent link">&para;</a></h3>
+<h3 id="33-fp32-tf32">3.3 정밀도 정책: FP32 저장, TF32 계산<a class="headerlink" href="#33-fp32-tf32" title="Permanent link">&para;</a></h3>
 <p>본 프로젝트의 가장 중요한 기술적 차별점이다.</p>
 <h4 id="fp16mixed-precision">FP16(Mixed Precision)의 문제<a class="headerlink" href="#fp16mixed-precision" title="Permanent link">&para;</a></h4>
 <table>
@@ -1954,7 +2120,7 @@
 <tbody>
 <tr>
 <td><strong>Overflow</strong></td>
-<td>FP16 최대값 65,504 &lt; 태양 휘도(수백만 <span class="arithmatex">\(cd/m^2\)</span>). 강제 클리핑 발생</td>
+<td>FP16 최대값 65,504 &lt; 태양 휘도(약 <span class="arithmatex">\(10^9\)</span> <span class="arithmatex">\(cd/m^2\)</span>). 강제 클리핑 발생</td>
 </tr>
 <tr>
 <td><strong>Underflow</strong></td>
@@ -1963,13 +2129,47 @@
 </tbody>
 </table>
 <h4 id="_2">해결책<a class="headerlink" href="#_2" title="Permanent link">&para;</a></h4>
-<p>데이터 로딩, 모델 가중치, 활성화 함수, 손실 계산 등 <strong>전 과정을 float32로 통일</strong></p>
+<p>데이터 로딩, 모델 가중치, 활성화 값, 손실 등 <strong>모든 값을 float32로 저장</strong>하고, convolution과 행렬곱만 TF32로 계산한다. 학습, 짝 계산, 추론, 평가에 같은 설정을 쓴다.</p>
+<table>
+<thead>
+<tr>
+<th>형식</th>
+<th>최댓값</th>
+<th>유효 자릿수</th>
+<th>사용</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>FP32</td>
+<td>약 <span class="arithmatex">\(10^{38}\)</span></td>
+<td>약 7자리</td>
+<td>값 저장, 덧셈</td>
+</tr>
+<tr>
+<td>TF32</td>
+<td>약 <span class="arithmatex">\(10^{38}\)</span></td>
+<td>약 3자리</td>
+<td>convolution과 행렬곱의 입력</td>
+</tr>
+<tr>
+<td>FP16</td>
+<td>65,504</td>
+<td>약 3자리</td>
+<td>쓰지 않음</td>
+</tr>
+</tbody>
+</table>
+<p>TF32는 표현 범위가 FP32와 같아 위 두 문제가 생기지 않는다. <span class="arithmatex">\(256 \times 512\)</span> <span class="arithmatex">\(G\)</span>에서 FP32로 계산한 결과와 비교하면 픽셀 휘도 오차는 중앙값 0.07%, 최대 0.74%이고, 학습 속도는 custom op를 켠 상태에서 약 16% 빠르다. 거의 학습하지 않은 <span class="arithmatex">\(G\)</span>로 잰 값이며, 학습 결과에 주는 영향은 재지 않았다.</p>
 <h3 id="34">3.4 출력층 활성화 함수 변경<a class="headerlink" href="#34" title="Permanent link">&para;</a></h3>
-<p>기존 StyleGAN2는 <strong>Tanh</strong> (<span class="arithmatex">\([-1, 1]\)</span>)를 사용하지만, 물리적 휘도는:
-- 음수일 수 없음 (<span class="arithmatex">\(L \ge 0\)</span>)
-- 상한선이 없음</p>
-<p><strong>해결책: Softplus 활성화 함수</strong></p>
-<div class="arithmatex">\[y = \text{Softplus}(x) = \ln(1 + e^x)\]</div>
+<p>기존 StyleGAN2의 ToRGB는 선형이고 스킵 연결로 합산하여 음수가 나올 수 있다. 물리적 휘도는 다음과 같다.</p>
+<ul>
+<li>음수일 수 없음 (<span class="arithmatex">\(L \ge 0\)</span>)</li>
+<li>상한선이 없음</li>
+</ul>
+<p><strong>해결책: 합산 후 Softplus 1회</strong></p>
+<p>모든 ToRGB를 선형으로 두고 최종 합산에만 적용한다. 레이어마다 Softplus를 적용하면 합산 구조와 맞지 않고 초기 출력 분포가 나빠진다. 출력 배율 <span class="arithmatex">\(s_{out}\)</span>은 <code>--output_scale</code>로 정한다.</p>
+<div class="arithmatex">\[y = s_{out} \cdot \text{Softplus}\left(\sum_{res} \text{ToRGB}_{res}\right), \quad s_{out} = 10\]</div>
 <table>
 <thead>
 <tr>
@@ -1992,6 +2192,10 @@
 </tr>
 </tbody>
 </table>
+<h3 id="35">3.5 판별자 입력 도메인<a class="headerlink" href="#35" title="Permanent link">&para;</a></h3>
+<p>선형 휘도를 그대로 넣으면 입력 범위가 수만 배 벌어진다. real과 fake 모두 같은 로그 변환을 거치며, R1과 Path Length도 이 도메인에서 계산한다. 잘라내기가 없어 그래디언트가 끊기지 않는다.</p>
+<div class="arithmatex">\[T(L) = \frac{\log(1+L)}{\log(1+10^4)} \cdot 2 - 1\]</div>
+<p>하나의 D로 360° 파노라마를 판별한다. 전체 파노라마를 생성하므로 180° 전용 판별자는 두지 않았다.</p>
 <hr />
 <h2 id="4">4. 핵심 방법론<a class="headerlink" href="#4" title="Permanent link">&para;</a></h2>
 <h3 id="41-2-stage">4.1 2-Stage 하이브리드 학습 전략<a class="headerlink" href="#41-2-stage" title="Permanent link">&para;</a></h3>
@@ -2009,56 +2213,67 @@
 <tbody>
 <tr>
 <td><strong>Stage 1</strong></td>
-<td>S2R-HDR (24k, 합성)</td>
+<td>합성 pseudo-HDR 25,207장 + 실사 HDR 108장</td>
 <td>구조적 일반화</td>
 <td>Scratch Training</td>
 <td>미적용</td>
 </tr>
 <tr>
 <td><strong>Stage 2</strong></td>
-<td>Laval Indoor (1.7k, 실측)</td>
+<td>Laval Indoor (train 1,896장, 실측)</td>
 <td>물리적 도메인 적응</td>
 <td>S2R-Adapter</td>
 <td>적용</td>
 </tr>
 </tbody>
 </table>
+<p>pseudo-HDR은 LDR 파노라마를 변환기로 복원한 HDR이다.</p>
 <h4 id="stage-1">Stage 1: 구조 학습<a class="headerlink" href="#stage-1" title="Permanent link">&para;</a></h4>
 <ul>
-<li><strong>데이터셋:</strong> S2R-HDR (Unreal Engine 5로 생성된 24,000장 합성 HDR)</li>
-<li><strong>전략:</strong> 물리적 휘도 정확성보다 인페인팅/아웃페인팅 능력 배양에 집중</li>
-<li><strong>DTAM:</strong> 미적용 (합성 데이터의 물리량이 실제와 다를 수 있음)</li>
+<li><strong>데이터셋:</strong> Structured3D 8,969장, Realsee3D 합성 16,238장 (pseudo-HDR), Poly Haven + ambientCG 학습 108장, 검증 12장 (실사 HDR). 소스 비중은 46/46/8. S2R-HDR 데이터셋은 ERP 파노라마가 아니어서 제외</li>
+<li><strong>전략:</strong> 물리적 휘도 정확성보다 W 공간의 구조 표현력에 집중</li>
+<li><strong>증강:</strong> 전 소스에 임의 각도 yaw와 좌우 반전. 노출 증강은 실사 HDR에만 적용. 기울기 증강은 천장 광원의 위치를 흐리고 판별자 증강(ADA)은 휘도와 ERP 기하를 바꾸므로 쓰지 않음</li>
+<li><strong>손실:</strong> GAN + R1 + Path Length. 랜덤 z에는 짝이 없으므로 LPIPS, L2는 쓰지 않음</li>
+<li><strong>DTAM:</strong> 미적용 (pseudo-HDR의 휘도는 추정값)</li>
 </ul>
 <h4 id="stage-2">Stage 2: 물리 보정<a class="headerlink" href="#stage-2" title="Permanent link">&para;</a></h4>
 <ul>
-<li><strong>데이터셋:</strong> Laval Photometric Indoor HDR (색차계 보정된 1,700장 실측 데이터)</li>
-<li><strong>S2R-Adapter:</strong> Stage 1의 <span class="arithmatex">\(G\)</span> 가중치 동결, 2-브랜치 어댑터만 학습</li>
-<li>r1=1 (미세 조정)</li>
-<li>r2=128 (광범위 적응)</li>
-<li>scale1, scale2: 학습 가능 파라미터로 자동 최적화</li>
+<li><strong>데이터셋:</strong> Laval Photometric Indoor HDR (2,306장, train 1,896 / val 100 / test 310)</li>
+<li><strong>짝:</strong> Laval 이미지마다 Stage 1 <span class="arithmatex">\(G\)</span>에서 <span class="arithmatex">\(w_i\)</span>와 노출 배율 <span class="arithmatex">\(s_i\)</span>(4.4절)를 사전 계산하여 <span class="arithmatex">\(\mathcal{L}_{Phys}\)</span>의 예측-정답 짝 구성</li>
+<li><strong>S2R-Adapter:</strong> Stage 1의 <span class="arithmatex">\(G\)</span> 가중치 동결, 2-브랜치 어댑터만 학습 (전체의 7.9%)<ul>
+<li>r1=1 (전역 이동)</li>
+<li>r2=128 (세밀한 적응)</li>
+<li>scale1, scale2 (아래 <span class="arithmatex">\(\alpha_1\)</span>, <span class="arithmatex">\(\alpha_2\)</span>): 기본 고정 1.0, <code>--learn_scales</code>로 학습 선택</li>
+</ul>
+</li>
 </ul>
 <h4 id="test-time-adaptation-tta-">Test-Time Adaptation (TTA) - 선택적 기능<a class="headerlink" href="#test-time-adaptation-tta-" title="Permanent link">&para;</a></h4>
 <ul>
 <li><strong>목적:</strong> 새로운 도메인 데이터에 대한 추론 시 동적 적응</li>
-<li><strong>작동 원리:</strong></li>
-<li>입력에 N개 증강(ExpAug, WBAug, FlipAug, PermAug) 적용</li>
-<li>출력들의 분산으로 불확실성 <span class="arithmatex">\(U(x)\)</span> 계산</li>
-<li>스케일 동적 조절: <span class="arithmatex">\(\alpha_1 = 1 - U(x)\)</span>, <span class="arithmatex">\(\alpha_2 = 1 + U(x)\)</span></li>
-<li><strong>사용 시나리오:</strong></li>
+<li><strong>작동 원리:</strong><ul>
+<li>입력에 N개 증강(WBAug, FlipAug, PermAug) 적용 후 각각 inversion. 노출 증강은 노출 정렬이 상쇄하므로 기본에서 제외</li>
+<li>입력 밖 영역의 로그 도메인 분산으로 불확실성 <span class="arithmatex">\(U(x)\)</span> 계산 (0 ~ 0.5)</li>
+<li>스케일 동적 조절: <span class="arithmatex">\(\alpha_1 = \alpha_1^{learned}(1 - U(x))\)</span>, <span class="arithmatex">\(\alpha_2 = \alpha_2^{learned}(1 + U(x))\)</span></li>
+<li>임시 정답 <span class="arithmatex">\(m \cdot x + (1-m) \cdot G_{teacher}(w) \cdot s\)</span>에 맞춰 어댑터만 파인튜닝. 이미지별 복사본에만 적용</li>
+</ul>
+</li>
+<li><strong>사용 시나리오:</strong><ul>
 <li>Laval 파인튜닝 후: TTA <strong>불필요</strong> (기본 off)</li>
 <li>새 도메인 추론 시: TTA <strong>선택적 활성화</strong></li>
 </ul>
-<h3 id="42-mathcall_consist">4.2 구조적 일관성 손실 (<span class="arithmatex">\(\mathcal{L}_{Consist}\)</span>)<a class="headerlink" href="#42-mathcall_consist" title="Permanent link">&para;</a></h3>
+</li>
+</ul>
+<h3 id="42">4.2 구조적 일관성 손실<a class="headerlink" href="#42" title="Permanent link">&para;</a></h3>
 <p>Stage 2에서 Laval 데이터에 과적합되어 Stage 1의 구조 지식이 무너지는 것을 방지한다.</p>
-<div class="arithmatex">\[\mathcal{L}_{Consist} = \text{LPIPS}( \text{ToneMap}(G_{Stage1}(z)), \text{ToneMap}(G_{Stage2}(z)) )\]</div>
+<div class="arithmatex">\[\mathcal{L}_{Consist} = \text{LPIPS}( \text{ToneMap}(G_{Stage1}(w)), \text{ToneMap}(G_{Stage2}(w)) )\]</div>
 <ul>
-<li>Stage 1 모델 = Teacher</li>
-<li>Stage 2 모델 = Student</li>
-<li>물리적 휘도 스케일은 변경하되, 내용과 구조는 Stage 1 지식을 따르도록 강제</li>
+<li>Stage 1 모델 = Teacher, Stage 2 모델 = Student. 같은 <span class="arithmatex">\(w\)</span>를 입력</li>
+<li>ToneMap은 이미지별 노출 정규화. 전역 스케일 차이의 영향 없음</li>
+<li>물리적 휘도 스케일은 변경하되, 내용과 구조는 Stage 1 지식을 따르도록 유도</li>
 </ul>
 <h3 id="43-dtam">4.3 DTAM (이중 임계값 적응형 마스킹)<a class="headerlink" href="#43-dtam" title="Permanent link">&para;</a></h3>
 <p>Stage 2 학습의 핵심 손실 함수 전략이다.</p>
-<h4 id="wl">가중치 함수 <span class="arithmatex">\(W(L)\)</span><a class="headerlink" href="#wl" title="Permanent link">&para;</a></h4>
+<h4 id="wl">가중치 함수 W(L)<a class="headerlink" href="#wl" title="Permanent link">&para;</a></h4>
 <div class="arithmatex">\[W(L) = \begin{cases}
 1.0 &amp; \text{if } L &lt; 300 \\
 1.0 + 9.0 \cdot \left( \frac{L - 300}{1000 - 300} \right)^2 &amp; \text{if } 300 \le L &lt; 1000 \\
@@ -2081,26 +2296,96 @@
 <tr>
 <td>300 ~ 1,000</td>
 <td>1.0 → 10.0</td>
-<td>전이 구간, <span class="arithmatex">\(E_v\)</span> 정합성 보장</td>
+<td>전이 구간. 밝을수록 오차를 크게 반영</td>
 </tr>
 <tr>
 <td>1,000+</td>
 <td>10.0</td>
-<td>광원 피크 정밀 복원</td>
+<td>광원 피크. 오차를 가장 크게 반영</td>
 </tr>
 </tbody>
 </table>
 <h4 id="_3">최종 물리 손실 함수<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h4>
-<div class="arithmatex">\[\mathcal{L}_{Phys} = \| W_{DTAM} \odot (\text{PU21}(Y_{pred}) - \text{PU21}(Y_{gt})) \|_1\]</div>
+<div class="arithmatex">\[\mathcal{L}_{Phys} = \frac{\sum_{valid} \sin\theta \cdot W_{DTAM}(Y_{gt}) \cdot |\text{PU21}(s \cdot Y_{pred}) - \text{PU21}(Y_{gt})|}{\sum_{valid} \sin\theta}\]</div>
 <ul>
-<li><strong>PU21:</strong> 인간의 시각적 인지 특성 반영</li>
-<li><strong><span class="arithmatex">\(W_{DTAM}\)</span>:</strong> 조명 공학적 중요도 반영</li>
-<li><strong>적용 대상:</strong> Generator 가중치 업데이트에만 사용</li>
+<li><strong>PU21:</strong> 휘도를 사람 눈에 고르게 느껴지는 값으로 바꾸는 인코딩. 공식 <code>banding_glare</code> 파라미터 사용<ul>
+<li>손실: <span class="arithmatex">\(10^4\)</span> <span class="arithmatex">\(cd/m^2\)</span> 위를 로그로 외삽하고 PU21(100 <span class="arithmatex">\(cd/m^2\)</span>) = 256.38로 정규화 (Laval 이미지의 53%가 최대값 <span class="arithmatex">\(10^4\)</span> 초과)</li>
+<li>평가: 공식 클램프와 peak PU21(<span class="arithmatex">\(10^4\)</span> <span class="arithmatex">\(cd/m^2\)</span>) = 595.39 사용</li>
 </ul>
+</li>
+<li><strong><span class="arithmatex">\(W_{DTAM}\)</span>:</strong> 조명 공학적 중요도 반영. 정답 휘도로 계산</li>
+<li><strong><span class="arithmatex">\(\sin\theta\)</span>, <span class="arithmatex">\(valid\)</span>:</strong> ERP 입체각 보정(<span class="arithmatex">\(\theta\)</span>는 천정에서 잰 극각), Laval 바닥 결손 제외</li>
+<li><strong>적용 대상:</strong> 어댑터 파라미터 업데이트에만 사용</li>
+</ul>
+<h3 id="44">4.4 이미지별 노출 정렬<a class="headerlink" href="#44" title="Permanent link">&para;</a></h3>
+<p>Stage 1은 소스 간 스케일만 맞출 뿐 절대 휘도를 학습하지 않는다. 그래서 파노라마마다 배율 <span class="arithmatex">\(s\)</span>를 구해 곱한다. 최종 휘도는 <span class="arithmatex">\(s \cdot G(w)\)</span>이다.</p>
+<div class="arithmatex">\[\log s = \frac{\sum_{mask} \sin\theta \, [\log(Y_{target}+\epsilon) - \log(Y_{pred}+\epsilon)]}{\sum_{mask} \sin\theta}\]</div>
+<table>
+<thead>
+<tr>
+<th>경로</th>
+<th>mask</th>
+<th>의미</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Stage 2 짝 계산</td>
+<td>결손을 뺀 전체 파노라마</td>
+<td>정답 기준 <span class="arithmatex">\(s\)</span></td>
+</tr>
+<tr>
+<td>추론, 평가</td>
+<td>NFoV 입력 영역 (값이 0인 픽셀 제외, 6.3절)</td>
+<td>측정값 기준 <span class="arithmatex">\(s\)</span>. 입력 밖을 보지 않음</td>
+</tr>
+</tbody>
+</table>
+<p>입력 영역의 노출은 측정값으로 맞춰지지만, 입력 밖의 휘도 비율은 모델이 정한다. 따라서 이 방식은 입력 밖의 절대 휘도를 보장하지 않는다.</p>
+<h3 id="45">4.5 초점 마스킹 역전환<a class="headerlink" href="#45" title="Permanent link">&para;</a></h3>
+<p>추론의 inversion은 입력 영역만 비교한다. 입력 밖은 손실에 들어가지 않는다.</p>
+<table>
+<thead>
+<tr>
+<th>비교</th>
+<th>방식</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>휘도</td>
+<td>입력 영역의 <span class="arithmatex">\(\mathcal{L}_{Phys}\)</span> (DTAM 가중 PU21)</td>
+</tr>
+<tr>
+<td>구조</td>
+<td>입력 영역만 잘라 <span class="arithmatex">\(128 \times 256\)</span>으로 맞춘 뒤 톤매핑 VGG LPIPS</td>
+</tr>
+</tbody>
+</table>
+<p>구조 비교에서 파노라마 전체를 줄이면 입력(58.9°, 4:3)이 VGG 입력의 6.3%에 그친다. Laval val 24장의 입력을 흐리게 만들어 두 방식의 손실을 쟀다.</p>
+<table>
+<thead>
+<tr>
+<th>방식</th>
+<th>구조 손실 / 휘도 손실</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>입력 영역만 자름 (사용)</td>
+<td>10.3</td>
+</tr>
+<tr>
+<td>파노라마 전체를 줄임</td>
+<td>0.58</td>
+</tr>
+</tbody>
+</table>
+<p>Stage 2 짝 계산은 정답이 파노라마 전체이므로 자르지 않는다.</p>
 <hr />
 <h2 id="5">5. 계산 인프라<a class="headerlink" href="#5" title="Permanent link">&para;</a></h2>
 <h3 id="51-gpu-vram">5.1 GPU 및 VRAM 요구사항<a class="headerlink" href="#51-gpu-vram" title="Permanent link">&para;</a></h3>
-<p><span class="arithmatex">\(512 \times 1024\)</span> 해상도의 Full FP32 학습을 위해 <strong>NVIDIA RTX 5090</strong>을 사용한다.</p>
+<p><span class="arithmatex">\(512 \times 1024\)</span> 해상도의 FP16 없는 학습을 위해 <strong>NVIDIA RTX 5090</strong>을 사용한다.</p>
 <table>
 <thead>
 <tr>
@@ -2115,52 +2400,118 @@
 </tr>
 <tr>
 <td><strong>VRAM</strong></td>
-<td>32GB GDDR7 (예상)</td>
+<td>32GB GDDR7</td>
+</tr>
+<tr>
+<td><strong>빌드</strong></td>
+<td>torch 2.7.1 + CUDA 12.8 (<code>sm_120</code>), Python 3.10</td>
+</tr>
+<tr>
+<td><strong>GPU 수</strong></td>
+<td>1장. 다중 GPU는 지원하지 않음</td>
 </tr>
 <tr>
 <td><strong>배치 사이즈</strong></td>
-<td>1~2 (FP32 기준)</td>
+<td><code>--batch 16 --batch-gpu 4</code>로 시작. <span class="arithmatex">\(512 \times 1024\)</span>에서 배치 2의 최대 메모리가 6.23GB이며, 계산상 4는 약 12GB, 8은 약 24GB</td>
 </tr>
 <tr>
 <td><strong>정밀도</strong></td>
-<td>amp 비활성화, 전 과정 float32</td>
+<td>amp 비활성화. float32로 저장, TF32로 계산</td>
 </tr>
 </tbody>
 </table>
 <h3 id="52-gradient-accumulation">5.2 학습 안정화: Gradient Accumulation<a class="headerlink" href="#52-gradient-accumulation" title="Permanent link">&para;</a></h3>
-<p>배치 사이즈 제약을 극복하기 위해 <strong>16~32 스텝</strong> 동안 그래디언트를 누적한 후 역전파를 수행한다.</p>
+<p><code>--batch</code>와 <code>--batch-gpu</code>를 다르게 주면 <code>batch / batch_gpu</code> 스텝 동안 그래디언트를 누적한다.</p>
 <hr />
 <h2 id="6">6. 데이터셋 구성 및 전처리<a class="headerlink" href="#6" title="Permanent link">&para;</a></h2>
-<h3 id="61-s2r-hdr-synthetic-to-real-hdr">6.1 S2R-HDR (Synthetic to Real HDR)<a class="headerlink" href="#61-s2r-hdr-synthetic-to-real-hdr" title="Permanent link">&para;</a></h3>
+<h3 id="61-stage-1">6.1 Stage 1 데이터<a class="headerlink" href="#61-stage-1" title="Permanent link">&para;</a></h3>
 <table>
 <thead>
 <tr>
-<th>항목</th>
-<th>내용</th>
+<th>소스</th>
+<th>사용량</th>
+<th>비중</th>
+<th>형식</th>
+<th>선별</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><strong>장수</strong></td>
-<td>24,000장</td>
+<td>Structured3D</td>
+<td>8,969장</td>
+<td>46%</td>
+<td>PNG LDR → pseudo-HDR</td>
+<td>집마다 방 유형별 1장, 광원이 보이는 것만</td>
 </tr>
 <tr>
-<td><strong>해상도</strong></td>
-<td><span class="arithmatex">\(1920 \times 1080\)</span></td>
+<td>Realsee3D 합성</td>
+<td>16,238장</td>
+<td>46%</td>
+<td>JPG LDR → pseudo-HDR</td>
+<td>depth 기반 최원점 샘플링(FPS), 광원이 보이는 것만</td>
 </tr>
 <tr>
-<td><strong>포맷</strong></td>
-<td>EXR</td>
+<td>Poly Haven + ambientCG</td>
+<td>학습 108장, 검증 12장</td>
+<td>8%</td>
+<td>실사 HDR EXR</td>
+<td>수동 큐레이션</td>
 </tr>
 </tbody>
 </table>
-<p><strong>전처리 과정:</strong></p>
-<ol>
-<li><span class="arithmatex">\(1024\)</span> 폭에 맞춰 다운샘플링 (Lanczos 필터)</li>
-<li>pytorch360convert로 <span class="arithmatex">\(512 \times 1024\)</span> Equirectangular 변환</li>
-<li>float32 변환 (톤 매핑 없이 선형 휘도 유지)</li>
-</ol>
-<h3 id="62-laval-photometric-indoor-hdr">6.2 Laval Photometric Indoor HDR<a class="headerlink" href="#62-laval-photometric-indoor-hdr" title="Permanent link">&para;</a></h3>
+<p>pseudo-HDR 변환은 사용자가 저장소 밖에서 panoLANet으로 수행한다. 저장소 코드는 이미지 선별, 변환 결과 규격, 검증 게이트, 혼합 샘플링을 제공한다. 절차와 시험 결과는 <a href="../training/data-stage1.html">Stage 1 데이터 준비</a>에 있다.</p>
+<p><strong>변환 방식:</strong></p>
+<ul>
+<li><strong>변환기:</strong> panoLANet을 채택한다. 천장 뷰 분기가 위쪽 광원을 따로 복원하고, 학습된 가중치가 공개되어 있다</li>
+<li><strong>순서:</strong> <span class="arithmatex">\(512 \times 1024\)</span>로 줄인 뒤 변환한다. <span class="arithmatex">\(800 \times 1600\)</span>으로 변환한 뒤 줄이는 방식과 비교해 오차 증가의 95% 상한이 최대 3.0%로 허용 기준(10%) 안이었다 (실사 HDR 100장)</li>
+<li><strong>후처리:</strong> 이음새 보정과 포화부 합성을 항상 적용한다</li>
+</ul>
+<p><strong>포화부 합성:</strong> LDR이 백색에 가까운 픽셀에만 모델 값을 쓰고, 나머지는 선형 LDR을 그대로 둔다. panoLANet은 이미지 전체를 새로 그리므로, 출력을 그대로 쓰면 LDR 값이 이미 맞는 벽과 천장까지 바뀌고 색 얼룩이 생긴다. 실사 HDR 100장을 정답으로 잰 오차의 중앙값은 다음과 같다.</p>
+<table>
+<thead>
+<tr>
+<th>노출</th>
+<th>오차</th>
+<th>LDR 그대로</th>
+<th>모델 원출력</th>
+<th>포화부 합성</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>일반</strong></td>
+<td>휘도 (log10 RMSE)</td>
+<td>0.21</td>
+<td>0.141</td>
+<td>0.128</td>
+</tr>
+<tr>
+<td><strong>일반</strong></td>
+<td>수직 조도</td>
+<td>2.6배</td>
+<td>1.5배</td>
+<td>1.5배</td>
+</tr>
+<tr>
+<td><strong>어두운</strong></td>
+<td>휘도 (log10 RMSE)</td>
+<td>0.06</td>
+<td>0.275</td>
+<td>0.077</td>
+</tr>
+<tr>
+<td><strong>어두운</strong></td>
+<td>수직 조도</td>
+<td>1.1배</td>
+<td>3.1배</td>
+<td>2.3배</td>
+</tr>
+</tbody>
+</table>
+<p>어두운 노출은 LDR의 포화 면적을 Realsee3D에 맞춘 조건이다. 이 조건에서는 모델이 포화된 곳을 실제보다 밝게 복원하므로, 합성 결과도 LDR을 그대로 쓸 때보다 오차가 크다.</p>
+<p><strong>하이라이트 부족:</strong> 변환 결과의 고휘도 픽셀 비율은 게이트 하한(Laval의 10%)에 못 미친다. 광원이 보이는 이미지만 남기고 소스 비중을 조정해 줄였으며, 남은 부족은 감수한다. 그 영향은 Stage 1 가중치를 평가할 때 생성 표본의 고휘도 비율로 확인한다(<a href="../training/guide.html">학습 가이드</a> 4.5절).</p>
+<p><strong>스케일 앵커:</strong> 앵커 A = 11.99 <span class="arithmatex">\(cd/m^2\)</span>는 Laval train 이미지마다 휘도 중앙값을 구하고, 그 값들의 중앙값을 취한 것이다. 게인은 각 소스의 휘도 중앙값을 A에 맞춘다. pseudo-HDR은 소스마다 상수 하나를 곱해 이미지 사이의 상대 노출을 보존하고, 실사 HDR은 이미지마다 게인을 구한다.</p>
+<h3 id="62-laval-photometric-indoor">6.2 Laval Photometric Indoor<a class="headerlink" href="#62-laval-photometric-indoor" title="Permanent link">&para;</a></h3>
 <table>
 <thead>
 <tr>
@@ -2171,27 +2522,199 @@
 <tbody>
 <tr>
 <td><strong>장수</strong></td>
-<td>1,719장</td>
+<td>2,306장 (train 1,896 / val 100 / test 310, test_selected 284는 test의 부분집합)</td>
 </tr>
 <tr>
 <td><strong>특징</strong></td>
-<td>물리적 휘도 보정 완료</td>
+<td>조도계 실측으로 휘도 보정</td>
 </tr>
 <tr>
 <td><strong>포맷</strong></td>
-<td>HDR</td>
+<td>512×1024 EXR</td>
+</tr>
+<tr>
+<td><strong>바닥 결손</strong></td>
+<td>값 0 영역. 픽셀 11.9%, 입체각 3.5%. 손실, 판별자 입력, 평가에서 경계 2픽셀과 함께 제외</td>
+</tr>
+<tr>
+<td><strong>최대값</strong></td>
+<td>53%가 <span class="arithmatex">\(10^4\)</span> 초과, 10%가 <span class="arithmatex">\(10^5\)</span> 초과</td>
 </tr>
 </tbody>
 </table>
-<p><strong>전처리 과정:</strong></p>
-<ol>
-<li>.hdr 파일 헤더의 노출 값(Exposure) 반영</li>
-<li>절대 휘도(<span class="arithmatex">\(cd/m^2\)</span>)로 변환</li>
-<li>FP32 텐서화</li>
-</ol>
+<p>분할은 같은 장소에서 찍은 사진이 나뉘지 않도록 촬영 묶음(파일 이름의 prefix)별로 한다.</p>
+<p>픽셀 값의 단위는 <span class="arithmatex">\(cd/m^2\)</span>이다. 보정판을 만든 <a href="https://arxiv.org/abs/2304.12372">논문</a>의 식으로 2,306장의 평균 구면 조도를 계산하면 중앙값이 444 lux로, 논문의 461 lux와 비슷하다.</p>
+<h3 id="63">6.3 다운스케일 방식<a class="headerlink" href="#63" title="Permanent link">&para;</a></h3>
+<p>전 데이터를 로그 도메인으로 축소한다. 기존 Laval이 이미 이 방식으로 축소되어 있어 맞춘 것이다.</p>
+<p>기존 Laval의 축소 방식은 경계 비율로 판별했다. 값이 0인 바닥 결손에 맞닿은 픽셀과 네 픽셀 떨어진 픽셀의 휘도 비이며, 로그 평균은 0이 섞인 픽셀을 거의 0으로 만들어 이 비율이 매우 작다.</p>
+<table>
+<thead>
+<tr>
+<th>축소 방식</th>
+<th>경계 비율</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>기존 Laval</strong></td>
+<td>0.0010</td>
+</tr>
+<tr>
+<td>로그</td>
+<td>0.001 ~ 0.012</td>
+</tr>
+<tr>
+<td>선형</td>
+<td>0.32 ~ 0.38</td>
+</tr>
+<tr>
+<td>Lanczos</td>
+<td>0.71 ~ 0.98</td>
+</tr>
+</tbody>
+</table>
+<p>로그 평균은 기하평균이므로 <strong>피크를 보존하지 않고 선형 면적 평균보다 항상 작다.</strong> 편향은 이어붙임 자국이나 심한 잡음 때문에 걸러 낸 이미지 중 전체 해상도 원본이 남은 56장(224뷰)으로 쟀다. 모든 값은 원본 대비이다.</p>
+<table>
+<thead>
+<tr>
+<th>지표</th>
+<th>Lanczos</th>
+<th>로그</th>
+<th>선형</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><span class="arithmatex">\(\Delta E_v\)</span> 중앙값</td>
+<td>−0.02%</td>
+<td>−6.34%</td>
+<td>0</td>
+</tr>
+<tr>
+<td><span class="arithmatex">\(\Delta E_v\)</span> p10~p90</td>
+<td>−1.14~+1.26%</td>
+<td>−16.59~−2.38%</td>
+<td>0</td>
+</tr>
+<tr>
+<td>피크 유지율</td>
+<td>0.694</td>
+<td>0.446</td>
+<td>0.509</td>
+</tr>
+<tr>
+<td>눈부심 구간 에너지</td>
+<td>0.995</td>
+<td>0.697</td>
+<td>0.957</td>
+</tr>
+<tr>
+<td>전이 구간 에너지</td>
+<td>0.997</td>
+<td>0.915</td>
+<td>1.035</td>
+</tr>
+<tr>
+<td><span class="arithmatex">\(\Sigma L^2\omega\)</span></td>
+<td>0.993</td>
+<td>0.717</td>
+<td>0.862</td>
+</tr>
+<tr>
+<td>PU21 오차</td>
+<td>1.119</td>
+<td>0.437</td>
+<td>0.145</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Lanczos:</strong> 음수 픽셀이 4.14% 발생</li>
+<li><strong>잡음의 영향:</strong> 이어붙임 자국으로 분류된 21장(84뷰)을 선형 평균으로 먼저 줄여 잡음을 낮춰도, 로그 축소의 <span class="arithmatex">\(\Delta E_v\)</span>는 −4.46%, 눈부심 구간 에너지는 약 0.76</li>
+<li><strong>추론 입력:</strong> NFoV 입력이 ERP보다 촘촘하면 같은 각해상도로 로그 축소한 뒤 inverse mapping으로 배치. 입력과 정답을 같은 방식으로 처리하기 위함</li>
+<li><strong>덮어쓰는 값:</strong> 최종 출력의 입력 영역에 덮어쓰는 사진 값만 선형 면적 평균으로 축소. 비교가 아니라 결과로 나가는 값이라 로그 평균의 편향을 피하기 위함</li>
+</ul>
+<p>덮어쓰는 값의 영향은 배경 50 <span class="arithmatex">\(cd/m^2\)</span>에 광원 하나를 둔 합성 사진으로 쟀다(2400×3600, 수직 화각 55.1°).</p>
+<table>
+<thead>
+<tr>
+<th>광원 (각지름, 휘도 <span class="arithmatex">\(cd/m^2\)</span>)</th>
+<th>입력 영역 <span class="arithmatex">\(E_v\)</span> 오차: 로그</th>
+<th>선형 (사용)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LED 전구 (0.7°, 200,000)</td>
+<td>−19.4%</td>
+<td>−1.0%</td>
+</tr>
+<tr>
+<td>다운라이트 (2.3°, 50,000)</td>
+<td>−10.8%</td>
+<td>+0.1%</td>
+</tr>
+<tr>
+<td>패널등 (11°, 5,000)</td>
+<td>−3.6%</td>
+<td>−0.1%</td>
+</tr>
+<tr>
+<td>창 (20°, 3,000)</td>
+<td>−2.2%</td>
+<td>0.0%</td>
+</tr>
+</tbody>
+</table>
+<p><strong>값이 0인 픽셀:</strong> 로그 평균은 0이 조금만 섞여도 크게 낮아지고, <span class="arithmatex">\(s\)</span>는 입력 밖 전체에 곱해지므로 파노라마가 함께 어두워진다. 그래서 0을 위치에 따라 나눠 다룬다.</p>
+<ul>
+<li><strong>가장자리와 이어진 0:</strong> 렌즈나 기울기를 보정한 뒤 남은 테두리로 보고 입력 마스크에서 제외. <span class="arithmatex">\(s\)</span>, 구조 비교, PTI, 덮어쓰기에 모두 쓰지 않고 모델 출력으로 채움</li>
+<li><strong>안쪽의 0:</strong> 0으로 잘린 그림자이므로 비교와 덮어쓰기에는 남기고, 로그 평균(축소, <span class="arithmatex">\(s\)</span>, 구조 비교의 노출 정규화)에서만 제외</li>
+</ul>
+<p>Laval val 14장에서 잘라낸 사진(1152×1536)에 0을 넣어 쟀다. 입력 밖의 비율은 정답과 같다고 두어, 0이 주는 영향만 본 값이다. 0이 없을 때의 +0.7%는 사진을 잘라 다시 배치할 때 생기는 오차이다.</p>
+<table>
+<thead>
+<tr>
+<th>입력</th>
+<th>정면 <span class="arithmatex">\(E_v\)</span> 오차 중앙값: 처리 전</th>
+<th>처리 후 (사용)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0 없음</td>
+<td>+0.7%</td>
+<td>+0.7%</td>
+</tr>
+<tr>
+<td>네 변의 테두리, 사진 높이의 1%</td>
+<td>−10.7%</td>
+<td>+0.8%</td>
+</tr>
+<tr>
+<td>네 변의 테두리, 사진 높이의 5%</td>
+<td>−48.6%</td>
+<td>+0.9%</td>
+</tr>
+<tr>
+<td>기울기 3° 보정 뒤 남은 모서리</td>
+<td>−7.2%</td>
+<td>+0.7%</td>
+</tr>
+<tr>
+<td>가장 어두운 5%가 0으로 잘림</td>
+<td>−13.4%</td>
+<td>+0.6%</td>
+</tr>
+<tr>
+<td>가장 어두운 10%가 0으로 잘림</td>
+<td>−25.4%</td>
+<td>+0.5%</td>
+</tr>
+</tbody>
+</table>
 <hr />
 <h2 id="7">7. 연구 개발 로드맵<a class="headerlink" href="#7" title="Permanent link">&para;</a></h2>
-<h3 id="milestone-13-stage-1">Milestone 1~3: 기반 구축 및 Stage 1<a class="headerlink" href="#milestone-13-stage-1" title="Permanent link">&para;</a></h3>
 <table>
 <thead>
 <tr>
@@ -2202,27 +2725,30 @@
 <tbody>
 <tr>
 <td><strong>M1</strong></td>
-<td>데이터셋(S2R/Laval) 확보, pytorch360convert 파이프라인 구축</td>
+<td>환경(cu128), 데이터 선별과 검증 도구, 로거</td>
 </tr>
 <tr>
 <td><strong>M2</strong></td>
-<td>출력층 Softplus 변경, Full FP32 로더 구현</td>
+<td>출력 헤드, D 로그 도메인, FP16 제거</td>
 </tr>
 <tr>
 <td><strong>M3</strong></td>
-<td>S2R-HDR로 구조 학습 (DTAM 미적용) → Checkpoint-Stage1</td>
+<td>Stage 1 구조 학습 → Checkpoint-Stage1, 가중치 평가(생성 표본의 고휘도 비율)</td>
+</tr>
+<tr>
+<td><strong>M4</strong></td>
+<td>Inversion 짝 계산, 손실 가중치 파일럿, S2R-Adapter 학습 → Checkpoint-Final</td>
+</tr>
+<tr>
+<td><strong>M5</strong></td>
+<td>NFoV → fisheye HDR 추론 파이프라인</td>
+</tr>
+<tr>
+<td><strong>M6</strong></td>
+<td><code>evaluate_physical.py</code>, evalglare 집계, 저조도와 천장 광원 점검</td>
 </tr>
 </tbody>
 </table>
-<h3 id="milestone-4-stage-2">Milestone 4: Stage 2 학습<a class="headerlink" href="#milestone-4-stage-2" title="Permanent link">&para;</a></h3>
-<p><strong>세부 활동:</strong></p>
-<ol>
-<li>Checkpoint-Stage1 로드 및 <span class="arithmatex">\(G\)</span> 동결</li>
-<li>S2R-Adapter 적용</li>
-<li><span class="arithmatex">\(\mathcal{L}_{Phys} + \mathcal{L}_{Consist}\)</span> 복합 손실 함수로 학습</li>
-<li>→ <strong>Checkpoint-Final</strong></li>
-</ol>
-<h3 id="milestone-5">Milestone 5: 검증 파이프라인<a class="headerlink" href="#milestone-5" title="Permanent link">&para;</a></h3>
 <hr />
 <h2 id="8">8. 검증 방법론<a class="headerlink" href="#8" title="Permanent link">&para;</a></h2>
 <h3 id="81-validation-workflow">8.1 검증 파이프라인 (Validation Workflow)<a class="headerlink" href="#81-validation-workflow" title="Permanent link">&para;</a></h3>
@@ -2237,36 +2763,47 @@
 <tbody>
 <tr>
 <td>1</td>
-<td>생성</td>
-<td><span class="arithmatex">\(512 \times 1024\)</span> Equirectangular HDR (FP32)</td>
+<td>입력 배치</td>
+<td>NFoV HDR을 ERP로 inverse mapping, 입력 마스크</td>
 </tr>
 <tr>
 <td>2</td>
-<td>크롭</td>
-<td>전방 180° 영역 (<span class="arithmatex">\(512 \times 512\)</span>)</td>
+<td>Inversion</td>
+<td>입력 영역만 비교해 <span class="arithmatex">\(w\)</span>, <span class="arithmatex">\(s\)</span> 추정(<span class="arithmatex">\(w\)</span>와 W 평균의 거리는 W 표준편차 이내), 입력 맞춤 튜닝(PTI 등, 선택, 기본 끔), TTA(선택, 기본 끔)</td>
 </tr>
 <tr>
 <td>3</td>
-<td>초해상도 (SR)</td>
-<td><span class="arithmatex">\(1024 \times 1024\)</span> (SwinIR 등)</td>
+<td>생성</td>
+<td><span class="arithmatex">\(s \cdot G(w)\)</span>. 입력 영역은 실측값으로 덮어씀(끌 수 있음)</td>
 </tr>
 <tr>
 <td>4</td>
-<td>투영 변환</td>
-<td>Angular Fisheye (-vta) 포맷</td>
+<td>크롭</td>
+<td>시선 방위 기준 전방 180° 영역 (<span class="arithmatex">\(512 \times 512\)</span>)</td>
 </tr>
 <tr>
 <td>5</td>
-<td>헤더 주입</td>
-<td><code>VIEW= -vta -vv 180 -vh 180</code></td>
+<td>초해상도 (SR)</td>
+<td><span class="arithmatex">\(1024 \times 1024\)</span>. SwinIR는 <code>log1p</code> 정규화 후 적용하고, 블록별 평균 휘도를 입력과 일치</td>
 </tr>
 <tr>
 <td>6</td>
+<td>투영 변환</td>
+<td>Angular Fisheye (-vta). 등거리 투영 <span class="arithmatex">\(r = \phi / 90°\)</span> (<span class="arithmatex">\(\phi\)</span>는 시선축과 이루는 각)</td>
+</tr>
+<tr>
+<td>7</td>
+<td>저장</td>
+<td>Radiance HDR, <code>VIEW= -vta -vv 180 -vh 180</code>, <code>rgb·(Y709/Y_rad)/179</code></td>
+</tr>
+<tr>
+<td>8</td>
 <td>DGP 산출</td>
-<td>evalglare 실행</td>
+<td>evalglare 실행 (사용자)</td>
 </tr>
 </tbody>
 </table>
+<p><code>.hdr</code>은 Radiance 휘도식 <span class="arithmatex">\(Y_{rad}=0.265R+0.670G+0.065B\)</span>와 179 lm/W 계수로 읽히므로, evalglare가 읽는 휘도가 내부 Rec.709 휘도와 같아지도록 저장한다. 입력 <code>.hdr</code>을 읽을 때는 그 역변환을 적용해, 내부 휘도가 파일의 Radiance 휘도와 같아지게 한다.</p>
 <h3 id="82">8.2 평가 지표<a class="headerlink" href="#82" title="Permanent link">&para;</a></h3>
 <table>
 <thead>
@@ -2288,12 +2825,23 @@
 <td>최소화</td>
 </tr>
 <tr>
+<td><strong>DGP 차이</strong></td>
+<td>예측과 정답 DGP의 차이. 정답 <span class="arithmatex">\(E_v\)</span>가 380 lx 이상인 시점은 따로 집계</td>
+<td>최소화</td>
+</tr>
+<tr>
 <td><strong>DGP Class Accuracy</strong></td>
-<td>눈부심 등급 분류 정확도</td>
+<td>눈부심 등급 분류 정확도. Laval test의 99.4%가 한 등급이라 보조로 사용</td>
 <td>최대화</td>
+</tr>
+<tr>
+<td><strong>PU21-PSNR</strong></td>
+<td>지각적 품질 지표. 고정 peak 595.39</td>
+<td>기존 대비 향상</td>
 </tr>
 </tbody>
 </table>
+<p>평가는 Laval test에서 NFoV를 시뮬레이션해 입력만으로 <span class="arithmatex">\(s\)</span>를 구하고, 정답의 바닥 결손을 예측에도 적용한다. 입력이 정답에서 잘라낸 것이므로, 입력 영역을 덮어쓰기 전과 후의 지표를 모두 낸다. 어두운 장면을 지나치게 밝히거나 없는 천장 광원을 만드는지는 해당 그룹을 따로 뽑아 점검한다(<a href="milestones.html">마일스톤</a> M6).</p>
 <hr />
 <h2 id="9">9. 결론 및 기대 효과<a class="headerlink" href="#9" title="Permanent link">&para;</a></h2>
 <p>본 연구 보고서는 다음의 핵심 기술을 통해 이론적 완성도를 높였다:</p>
@@ -2310,8 +2858,12 @@
 <td>2-브랜치 도메인 적응으로 효율적 물리 보정</td>
 </tr>
 <tr>
+<td><strong>노출 정렬</strong></td>
+<td>입력 측정값 기준 이미지별 스케일</td>
+</tr>
+<tr>
 <td><strong>스케일 학습</strong></td>
-<td>파인튜닝 시 scale1, scale2 자동 최적화</td>
+<td><code>--learn_scales</code>로 scale1, scale2 학습 (선택)</td>
 </tr>
 <tr>
 <td><strong>TTA (Test-Time Adaptation)</strong></td>
@@ -2322,12 +2874,12 @@
 <td>Stage 1 지식 보존</td>
 </tr>
 <tr>
-<td><strong>Softplus 활성화 함수</strong></td>
-<td>무한 동적 범위 지원</td>
+<td><strong>합산 후 Softplus 출력</strong></td>
+<td>음수 없는 무한 동적 범위</td>
 </tr>
 <tr>
-<td><strong>Full FP32 파이프라인</strong></td>
-<td>물리적 휘도 정밀도 확보</td>
+<td><strong>FP32 저장, TF32 계산</strong></td>
+<td>고휘도가 잘리지 않는 표현 범위 확보</td>
 </tr>
 <tr>
 <td><strong>DTAM</strong></td>
@@ -2335,7 +2887,7 @@
 </tr>
 <tr>
 <td><strong>SR 후처리</strong></td>
-<td>작은 광원 소실 방지</td>
+<td>해상도 향상. 블록별 에너지를 입력과 일치</td>
 </tr>
 </tbody>
 </table>
@@ -2362,28 +2914,115 @@
 </tr>
 <tr>
 <td>TTA 통합</td>
-<td><code>training/coaches/my_coach.py</code></td>
-<td><code>train_with_tta()</code> 메서드</td>
+<td><code>inference/tta.py</code></td>
+<td><code>run_tta()</code>. <code>--tta</code>, <code>MyCoach.train_with_tta()</code>에서 호출</td>
 </tr>
 </tbody>
 </table>
 <p><strong>스케일 조절 전략:</strong></p>
 <ol>
-<li><strong>파인튜닝 시 (Stage 2):</strong></li>
-<li><code>make_scales_learnable()</code> 호출</li>
 <li>
-<p>역전파를 통해 최적 scale1, scale2 자동 학습</p>
+<p><strong>파인튜닝 시 (Stage 2):</strong></p>
+<ul>
+<li>기본 고정 1.0. <code>--learn_scales</code>로 scale1, scale2 학습</li>
+</ul>
 </li>
 <li>
 <p><strong>추론 시 (TTA 활성화):</strong></p>
-</li>
+<ul>
 <li>불확실성 <span class="arithmatex">\(U(x)\)</span> 계산</li>
-<li><span class="arithmatex">\(\alpha_1 = 1 - U(x)\)</span>, <span class="arithmatex">\(\alpha_2 = 1 + U(x)\)</span> 적용</li>
+<li><span class="arithmatex">\(\alpha_1 = \alpha_1^{learned}(1 - U(x))\)</span>, <span class="arithmatex">\(\alpha_2 = \alpha_2^{learned}(1 + U(x))\)</span> 적용</li>
 <li>새로운 도메인에서만 선택적 사용</li>
+</ul>
+</li>
 </ol>
-<p><strong>기대 효과:</strong></p>
-<p>RTX 5090 기반 Full FP32 연산과 SR 후처리 파이프라인의 결합은 물리적 휘도 정보의 손실을 극소화하여, <strong>23mm 협각 사진 한 장만으로도 신뢰할 수 있는 수준의 조명 시뮬레이션</strong>을 가능하게 할 것이다.</p>
-<p>이는 건축 및 조명 설계 분야에서 고가의 장비 없이도 정밀한 환경 분석을 수행할 수 있는 혁신적인 도구가 될 것이다.</p>
+<p><strong>기대 효과와 조건:</strong></p>
+<p>목표는 휘도가 보정된 23mm HDR 사진 한 장으로 조명 시뮬레이션에 쓸 수 있는 fisheye HDR을 얻는 것이다. 다만 입력 밖 <span class="arithmatex">\(E_v\)</span>는 예측값이므로 결과의 신뢰도는 제10장의 기준 오차와 비교해 판단해야 한다.</p>
+<hr />
+<h2 id="10">10. 측정된 한계와 미확인 항목<a class="headerlink" href="#10" title="Permanent link">&para;</a></h2>
+<h3 id="101">10.1 절대 휘도<a class="headerlink" href="#101" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>항목</th>
+<th>측정값</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>NFoV(58.9°, 4:3)가 담는 <span class="arithmatex">\(E_v\)</span> 비율</td>
+<td>중앙값 28% (p10 12.7%, p90 53.7%)</td>
+</tr>
+<tr>
+<td>목표 <span class="arithmatex">\(\Delta E_v\)</span> &lt; 10%에 필요한 입력 밖 <span class="arithmatex">\(E_v\)</span> 정확도</td>
+<td>약 14% 이내</td>
+</tr>
+<tr>
+<td>입력을 쓰지 않은 기준 오차 (<span class="arithmatex">\(\Delta E_v\)</span> 절댓값)</td>
+<td>중앙값 70.8%</td>
+</tr>
+<tr>
+<td><span class="arithmatex">\(s\)</span>만 쓴 기준 오차</td>
+<td>중앙값 38.2%</td>
+</tr>
+<tr>
+<td>입력 + <span class="arithmatex">\(s\)</span> 기준 오차</td>
+<td>중앙값 32.5%</td>
+</tr>
+</tbody>
+</table>
+<p>기준 오차는 모델의 구조 예측 없이 위 정보만으로 추정했을 때의 오차이다. 모델의 가치는 이 값을 얼마나 줄이는지로 판단한다. NFoV는 평가 코드의 크롭과 같은 4:3(수평 73.9°)이다. Laval 240장을 4방향에서 측정했다.</p>
+<p>입력 HDR이 <span class="arithmatex">\(cd/m^2\)</span>로 보정돼 있지 않으면 출력 전체가 그만큼 틀어진다.</p>
+<p><span class="arithmatex">\(s\)</span>는 입력 영역의 로그 평균으로 구하므로 <span class="arithmatex">\(G\)</span>가 고휘도를 충분히 만들지 못하면 <span class="arithmatex">\(E_v\)</span>가 낮게 나온다. 동작 확인용 소형 <span class="arithmatex">\(G\)</span>(<span class="arithmatex">\(128 \times 256\)</span>에서 2 kimg만 학습)에서는 부호 있는 <span class="arithmatex">\(\Delta E_v\)</span>의 중앙값이 약 −27%였다(이미지 8장, 시드 4개). 본 모델의 성능을 뜻하지 않는다.</p>
+<h3 id="102-ev">10.2 휘도 구간별 수직 조도(Ev) 기여<a class="headerlink" href="#102-ev" title="Permanent link">&para;</a></h3>
+<p>Laval train 300장, 4방향(1,200뷰) 측정값이다.</p>
+<table>
+<thead>
+<tr>
+<th>휘도 구간 (<span class="arithmatex">\(cd/m^2\)</span>)</th>
+<th>중앙값</th>
+<th>평균</th>
+<th>p10 ~ p90</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>300 미만</td>
+<td>64.2%</td>
+<td>64.5%</td>
+<td>26.0 ~ 99.8%</td>
+</tr>
+<tr>
+<td>300 ~ 1,000</td>
+<td>4.0%</td>
+<td>7.8%</td>
+<td>0.1 ~ 20.7%</td>
+</tr>
+<tr>
+<td>1,000 이상</td>
+<td>23.1%</td>
+<td>27.6%</td>
+<td>0.0 ~ 64.3%</td>
+</tr>
+</tbody>
+</table>
+<p>전이 구간이 <span class="arithmatex">\(E_v\)</span>의 대부분을 차지한다는 초기 가정은 Laval에서 확인되지 않았다. DTAM 파라미터는 변경하지 않았으며, 학습 후 DGP 등급 기여를 측정해 판단해야 한다.</p>
+<h3 id="103">10.3 로그 축소 편향<a class="headerlink" href="#103" title="Permanent link">&para;</a></h3>
+<p>6.3절의 편향은 정답 자체에 들어 있어 같은 정답으로 평가하면 <span class="arithmatex">\(\Delta E_v\)</span>에 드러나지 않는다. 걸러 낸 56장 외의 이미지는 전체 해상도 원본이 없어 편향을 재지 못했다. 편향을 없애려면 원본을 구해 다시 전처리해야 한다.</p>
+<h3 id="104">10.4 미확인 항목<a class="headerlink" href="#104" title="Permanent link">&para;</a></h3>
+<ul>
+<li>5090 실행과 처리량</li>
+<li>실제 Stage 1 <span class="arithmatex">\(G\)</span>의 inversion 품질과 어댑터 보정의 일반화</li>
+<li>실제 <span class="arithmatex">\(G\)</span>에 맞는 손실 가중치. 소형 <span class="arithmatex">\(G\)</span>에서는 기본 <span class="arithmatex">\(\lambda_{GAN}=1.0\)</span>일 때 <span class="arithmatex">\(\mathcal{L}_{Phys}\)</span>가 줄지 않음</li>
+<li>적정 <span class="arithmatex">\(w\)</span> 제약 반경. 소형 <span class="arithmatex">\(G\)</span>의 <span class="arithmatex">\(\Delta E_v\)</span> 절댓값은 반경 1.0에서 28.9%, 제약 없음에서 43.6% (시드 4개 평균)</li>
+<li>튜닝과 TTA의 효과. 소형 <span class="arithmatex">\(G\)</span>에서는 어댑터 튜닝과 TTA가 <span class="arithmatex">\(\Delta E_v\)</span>를 줄이지 못함. StyleLight의 원래 PTI와 덮어쓰기는 비교한 적이 없음</li>
+<li>pseudo-HDR의 하이라이트 부족이 <span class="arithmatex">\(G\)</span>에 주는 영향 (6.1절)</li>
+<li>광원이 보이는 이미지만 남긴 선별이 저조도 장면과 천장 광원 예측에 주는 영향. <a href="milestones.html">마일스톤</a> M6에서 점검</li>
+<li>변환기 학습 데이터와 평가 데이터의 중복. panoLANet은 Laval Indoor 2,233장으로도 학습되어, Laval test 지표가 실제보다 좋게 나올 수 있음</li>
+<li>실제 <span class="arithmatex">\(G\)</span> 출력에서 SwinIR와 bicubic의 우열. Laval 크롭 복원 시험의 결과는 저해상도를 만든 방식에 따라 갈렸다</li>
+<li>evalglare 실행 (로컬 미설치. 헤더와 값만 시험)</li>
+<li>HDR-VDP-3, Blender IBL 평가는 구현 범위 밖</li>
+</ul>
 
 
 

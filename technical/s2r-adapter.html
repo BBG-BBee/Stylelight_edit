@@ -260,7 +260,7 @@
   
     
   
-  학습 가이드
+  학습
 
         </a>
       </li>
@@ -393,8 +393,6 @@
       
         
       
-        
-      
     
     
     
@@ -496,34 +494,6 @@
 
               
             
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../getting-started/faq.html" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    FAQ
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
           </ul>
         </nav>
       
@@ -539,6 +509,10 @@
   
     
     
+      
+        
+      
+        
       
         
       
@@ -565,7 +539,7 @@
   <span class="md-ellipsis">
     
   
-    학습 가이드
+    학습
   
 
     
@@ -581,7 +555,7 @@
             <span class="md-nav__icon md-icon"></span>
             
   
-    학습 가이드
+    학습
   
 
           </label>
@@ -601,7 +575,63 @@
   <span class="md-ellipsis">
     
   
-    학습 실행
+    학습 가이드
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../training/data-stage1.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Stage 1 데이터
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../training/cli-reference.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    CLI 레퍼런스
   
 
     
@@ -1092,7 +1122,18 @@
   <a href="#53" class="md-nav__link">
     <span class="md-ellipsis">
       
-        5.3 권장 설정
+        5.3 임시 파인튜닝
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#54" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.4 권장 설정
       
     </span>
   </a>
@@ -1401,7 +1442,18 @@
   <a href="#53" class="md-nav__link">
     <span class="md-ellipsis">
       
-        5.3 권장 설정
+        5.3 임시 파인튜닝
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#54" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        5.4 권장 설정
       
     </span>
   </a>
@@ -1463,7 +1515,7 @@
 </tr>
 <tr>
 <td><strong>효율성</strong></td>
-<td>전체 파라미터의 약 7-8%만 학습</td>
+<td>512×1024 기준 학습 파라미터 약 260만 개 (전체의 7.9%)</td>
 </tr>
 <tr>
 <td><strong>스케일 조절</strong></td>
@@ -1476,7 +1528,7 @@
 </tbody>
 </table>
 <h3 id="12">1.2 적용 대상<a class="headerlink" href="#12" title="Permanent link">&para;</a></h3>
-<p>S2R-Adapter는 StyleGAN2 Generator의 <strong>ModulatedConv2d 레이어 내 affine 변환</strong>에 적용됩니다. 스타일 벡터를 변조하는 affine 레이어가 도메인 특성을 결정하는 핵심 요소이기 때문입니다.</p>
+<p>S2R-Adapter는 Generator synthesis의 <strong>affine 레이어</strong>(<code>SynthesisLayer</code>, <code>ToRGBLayer</code>의 <code>FullyConnectedLayer</code>)에 적용됩니다. 512×1024에서 23개 모듈입니다. 입력이나 출력 차원이 rank보다 작은 레이어에서는 rank를 그 차원으로 줄입니다.</p>
 <hr />
 <h2 id="2-2-">2. 2-브랜치 구조<a class="headerlink" href="#2-2-" title="Permanent link">&para;</a></h2>
 <h3 id="21">2.1 출력 공식<a class="headerlink" href="#21" title="Permanent link">&para;</a></h3>
@@ -1509,7 +1561,7 @@
 </tr>
 </tbody>
 </table>
-<p>합성 데이터(S2R-HDR)로 학습한 파노라마의 공간 구조, 창문 위치, 조명 배치 등의 특성을 유지합니다.</p>
+<p>합성 데이터로 학습한 파노라마의 공간 구조, 창문 위치, 조명 배치 등의 특성을 유지합니다.</p>
 <h3 id="23-transfer-branch">2.3 전송 브랜치 (Transfer Branch)<a class="headerlink" href="#23-transfer-branch" title="Permanent link">&para;</a></h3>
 <p>전송 브랜치는 두 개의 Low-Rank Adapter로 구성됩니다:</p>
 <table>
@@ -1525,13 +1577,13 @@
 <tr>
 <td><strong>Transfer1</strong></td>
 <td>r1=1</td>
-<td><span class="arithmatex">\(y_{t1} = B_1 \cdot A_1 \cdot x\)</span></td>
+<td><span class="arithmatex">\(y_{transfer1} = B_1 \cdot A_1 \cdot x\)</span></td>
 <td>전역적 도메인 이동 (휘도 스케일 등)</td>
 </tr>
 <tr>
 <td><strong>Transfer2</strong></td>
 <td>r2=128</td>
-<td><span class="arithmatex">\(y_{t2} = B_2 \cdot A_2 \cdot x\)</span></td>
+<td><span class="arithmatex">\(y_{transfer2} = B_2 \cdot A_2 \cdot x\)</span></td>
 <td>세밀한 도메인 적응 (공간별 특성)</td>
 </tr>
 </tbody>
@@ -1559,7 +1611,7 @@
 </tbody>
 </table>
 <h3 id="24-1-2">2.4 스케일링 계수 (α₁, α₂)<a class="headerlink" href="#24-1-2" title="Permanent link">&para;</a></h3>
-<p>스케일링 계수는 전송 브랜치의 기여도를 조절합니다.</p>
+<p>스케일링 계수는 두 전송 브랜치의 기여도를 조절합니다. 공유 브랜치에는 계수가 없습니다.</p>
 <p><strong>일반 모드 (학습/추론)</strong></p>
 <table>
 <thead>
@@ -1572,13 +1624,13 @@
 <tbody>
 <tr>
 <td><strong>고정값</strong></td>
-<td>Stage 2 학습</td>
+<td>Stage 2 기본</td>
 <td>scale1=1.0, scale2=1.0 유지</td>
 </tr>
 <tr>
 <td><strong>학습 가능</strong></td>
-<td>파인튜닝</td>
-<td><code>make_scales_learnable()</code>로 최적값 학습</td>
+<td>Stage 2 <code>--learn_scales</code></td>
+<td>스케일도 옵티마이저에 포함</td>
 </tr>
 <tr>
 <td><strong>수동 설정</strong></td>
@@ -1590,9 +1642,10 @@
 <p><strong>TTA 모드 (Test-Time Adaptation)</strong></p>
 <p>추론 시점에 입력의 불확실성에 따라 동적으로 조절:</p>
 <ul>
-<li><span class="arithmatex">\(\alpha_1 = 1 - U(x)\)</span> : 불확실성 높으면 공유 브랜치 의존도 감소</li>
-<li><span class="arithmatex">\(\alpha_2 = 1 + U(x)\)</span> : 불확실성 높으면 전송 브랜치 강화</li>
+<li><span class="arithmatex">\(\alpha_1 = \alpha_1^{learned} \cdot (1 - U(x))\)</span> : 전송 브랜치 1 감소</li>
+<li><span class="arithmatex">\(\alpha_2 = \alpha_2^{learned} \cdot (1 + U(x))\)</span> : 전송 브랜치 2 강화</li>
 </ul>
+<p>두 계수 모두 전송 브랜치에 곱하며, 조절은 이미지별 Generator 복사본에만 적용합니다.</p>
 <hr />
 <h2 id="3">3. 적용 방법<a class="headerlink" href="#3" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="c1"># Generator에 S2R-Adapter 적용</span>
@@ -1601,6 +1654,12 @@
 <a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="c1"># 원본 가중치 동결</span>
 <a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="n">freeze_non_adapter_parameters</span><span class="p">(</span><span class="n">G</span><span class="p">)</span>
 </code></pre></div>
+<p>학습에서는 <code>train_stage2.py</code>가 이 과정을 처리합니다.</p>
+<ul>
+<li><strong>teacher:</strong> Stage 1 G의 동결 사본으로 <span class="arithmatex">\(\mathcal{L}_{Consist}\)</span>를 계산합니다.</li>
+<li><strong>적용 대상:</strong> G와 G_ema 모두에 어댑터를 넣습니다. 옵티마이저에는 어댑터 파라미터만 들어갑니다.</li>
+<li><strong>저장:</strong> 체크포인트는 어댑터를 병합하지 않고 저장합니다. 필요하면 <code>merge_adapter_weights()</code>로 병합하며, 선형 레이어라 병합 전후의 출력이 같습니다.</li>
+</ul>
 <hr />
 <h2 id="4">4. 스케일 조절<a class="headerlink" href="#4" title="Permanent link">&para;</a></h2>
 <h3 id="41">4.1 수동 스케일 설정<a class="headerlink" href="#41" title="Permanent link">&para;</a></h3>
@@ -1608,7 +1667,7 @@
 </code></pre></div>
 <h3 id="42">4.2 스케일 학습 활성화<a class="headerlink" href="#42" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="n">make_scales_learnable</span><span class="p">(</span><span class="n">G</span><span class="p">)</span>
-<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="n">params</span> <span class="o">=</span> <span class="n">get_s2r_adapter_parameters</span><span class="p">(</span><span class="n">G</span><span class="p">,</span> <span class="n">include_scales</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="n">params</span> <span class="o">=</span> <span class="n">get_s2r_adapter_parameters</span><span class="p">(</span><span class="n">G</span><span class="p">)</span>  <span class="c1"># 스케일 포함</span>
 </code></pre></div>
 <hr />
 <h2 id="5-test-time-adaptation-tta">5. Test-Time Adaptation (TTA)<a class="headerlink" href="#5-test-time-adaptation-tta" title="Permanent link">&para;</a></h2>
@@ -1622,9 +1681,43 @@
 </ul>
 </div>
 <h3 id="52">5.2 불확실성 계산<a class="headerlink" href="#52" title="Permanent link">&para;</a></h3>
-<p>입력에 다양한 증강(노출, 화이트밸런스, 뒤집기 등)을 적용하고, 출력들의 분산으로 불확실성을 측정합니다:</p>
-<div class="arithmatex">\[U(x) = \text{scale} \cdot \mathbb{E}[\text{Var}(f_{aug}(x))]\]</div>
-<h3 id="53">5.3 권장 설정<a class="headerlink" href="#53" title="Permanent link">&para;</a></h3>
+<p>입력에 증강을 적용해 각각 inversion하고, 증강을 되돌린 파노라마의 입력 밖 영역에서 로그 도메인 분산을 구합니다.</p>
+<div class="arithmatex">\[U(x) = \min\left(0.5, \; c \cdot \frac{\sum \sin\theta \, (1-m) \, \text{Var}(T(f_{aug}(x)))}{\sum \sin\theta \, (1-m)}\right)\]</div>
+<table>
+<thead>
+<tr>
+<th>기호</th>
+<th>뜻</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><span class="arithmatex">\(m\)</span></td>
+<td>입력 영역 마스크</td>
+</tr>
+<tr>
+<td><span class="arithmatex">\(f_{aug}(x)\)</span></td>
+<td>증강한 입력으로 복원한 뒤 증강을 되돌린 파노라마</td>
+</tr>
+<tr>
+<td><span class="arithmatex">\(T\)</span></td>
+<td>판별자 입력과 같은 로그 변환</td>
+</tr>
+<tr>
+<td><span class="arithmatex">\(\theta\)</span></td>
+<td>ERP의 극각 (천정에서 잰 각)</td>
+</tr>
+<tr>
+<td><span class="arithmatex">\(c\)</span></td>
+<td>민감도 상수 (1.0)</td>
+</tr>
+</tbody>
+</table>
+<p>로그 변환 없이 cd/m² 값을 그대로 쓰면 분산이 수만 단위가 되어 <span class="arithmatex">\(U\)</span>가 항상 상한 0.5가 됩니다.</p>
+<p>기본 증강은 Identity, 좌우 반전, 화이트밸런스 2종, 채널 순열입니다. 노출 증강은 노출 정렬이 상쇄하므로 뺐습니다.</p>
+<h3 id="53">5.3 임시 파인튜닝<a class="headerlink" href="#53" title="Permanent link">&para;</a></h3>
+<p>스케일을 조절한 뒤 임시 정답 <span class="arithmatex">\(m \cdot x + (1-m) \cdot G_{teacher}(w) \cdot s\)</span>에 맞춰 어댑터만 파인튜닝합니다. 원본 G는 바뀌지 않습니다. 구현은 <code>inference/tta.py</code>입니다. <code>--tta</code>로 켜며, 효과는 실제 새 도메인 데이터로 확인하지 못했습니다.</p>
+<h3 id="54">5.4 권장 설정<a class="headerlink" href="#54" title="Permanent link">&para;</a></h3>
 <table>
 <thead>
 <tr>
@@ -1671,7 +1764,7 @@
 </tr>
 <tr>
 <td><strong>학습 파라미터</strong></td>
-<td>전체의 약 7-8%</td>
+<td>전체의 7.9% (512×1024)</td>
 </tr>
 <tr>
 <td><strong>스케일 모드</strong></td>
@@ -1681,8 +1774,8 @@
 </table>
 <p><strong>권장 워크플로우</strong>:</p>
 <ol>
-<li>Stage 1: S2R-HDR로 구조 학습</li>
-<li>Stage 2: Laval로 S2R-Adapter 파인튜닝 (스케일 학습 포함)</li>
+<li>Stage 1: 합성 pseudo-HDR과 실사 HDR로 구조 학습</li>
+<li>Stage 2: Laval로 S2R-Adapter 파인튜닝 (<code>--learn_scales</code>로 스케일 학습 선택)</li>
 <li>추론: 기본적으로 TTA off, 새 도메인에서만 선택적 활성화</li>
 </ol>
 

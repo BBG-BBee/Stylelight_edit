@@ -262,7 +262,7 @@
   
     
   
-  학습 가이드
+  학습
 
         </a>
       </li>
@@ -390,8 +390,6 @@
   
     
     
-      
-        
       
         
       
@@ -605,7 +603,7 @@
   <a href="#_6" class="md-nav__link">
     <span class="md-ellipsis">
       
-        권장 하드웨어
+        하드웨어
       
     </span>
   </a>
@@ -726,34 +724,6 @@
 
               
             
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="faq.html" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    FAQ
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
           </ul>
         </nav>
       
@@ -769,6 +739,10 @@
   
     
     
+      
+        
+      
+        
       
         
       
@@ -795,7 +769,7 @@
   <span class="md-ellipsis">
     
   
-    학습 가이드
+    학습
   
 
     
@@ -811,7 +785,7 @@
             <span class="md-nav__icon md-icon"></span>
             
   
-    학습 가이드
+    학습
   
 
           </label>
@@ -831,7 +805,63 @@
   <span class="md-ellipsis">
     
   
-    학습 실행
+    학습 가이드
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../training/data-stage1.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Stage 1 데이터
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../training/cli-reference.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    CLI 레퍼런스
   
 
     
@@ -1274,7 +1304,7 @@
   <a href="#_6" class="md-nav__link">
     <span class="md-ellipsis">
       
-        권장 하드웨어
+        하드웨어
       
     </span>
   </a>
@@ -1382,16 +1412,16 @@
 <blockquote>
 <p><strong>초록:</strong> 본 논문은 LDR(Low-Dynamic-Range) 카메라로 촬영된 단일 제한된 시야각(FOV) 이미지로부터 HDR(High-Dynamic-Range) 실내 파노라마 조명을 생성하는 새로운 조명 추정 및 편집 프레임워크를 제안합니다.</p>
 </blockquote>
-<p><strong>저자</strong>: Guangcong Wang, Yinuo Yang, Chen Change Loy, Ziwei Liu
-<strong>소속</strong>: S-Lab, Nanyang Technological University</p>
 <ul>
+<li><strong>저자</strong>: Guangcong Wang, Yinuo Yang, Chen Change Loy, Ziwei Liu</li>
+<li><strong>소속</strong>: S-Lab, Nanyang Technological University</li>
 <li><a href="https://style-light.github.io/">프로젝트 페이지</a></li>
 <li><a href="https://www.youtube.com/watch?v=sHeWK1MSPg4">YouTube</a></li>
 <li><a href="https://arxiv.org/abs/2207.14811">arXiv</a></li>
 </ul>
 <hr />
 <h2 id="hdr">현재 프로젝트: 물리적 정합성 기반 HDR 파노라마 생성<a class="headerlink" href="#hdr" title="Permanent link">&para;</a></h2>
-<p>본 프로젝트는 StyleLight 아키텍처를 기반으로, <strong>23mm 렌즈(약 63° 화각)의 단일 NFoV HDR 이미지</strong>로부터 <strong>물리적으로 정확한 180° 반구형 HDR 파노라마</strong>를 생성합니다.</p>
+<p>본 프로젝트는 StyleLight 아키텍처를 기반으로, HDR 사진 한 장(풀프레임 환산 23mm, 가로 4:3)으로 <strong>360° HDR 파노라마를 추정</strong>하고 전방 <strong>180°를 원형어안 HDR</strong>로 출력합니다. 렌즈의 초점거리는 바꿀 수 있습니다. 입력 영역은 측정값을 따르고, 입력 밖은 모델 예측입니다.</p>
 <h3 id="_2">핵심 목표<a class="headerlink" href="#_2" title="Permanent link">&para;</a></h3>
 <table>
 <thead>
@@ -1403,58 +1433,53 @@
 <tbody>
 <tr>
 <td><strong>DGP 정합성</strong></td>
-<td>주광 눈부심 확률(DGP) 계산에 필요한 절대 휘도(cd/m²) 정합성 확보</td>
+<td>주광 눈부심 확률(DGP) 계산에 필요한 휘도(cd/m²) 정합성 향상</td>
 </tr>
 <tr>
 <td><strong>전이 구간 복원</strong></td>
-<td>300~1000 cd/m² 구간의 정밀한 휘도 복원</td>
+<td>300~1,000 cd/m² 구간의 휘도 복원</td>
 </tr>
 <tr>
 <td><strong>수직 조도 정확도</strong></td>
-<td>Ev 오차율 10% 이내 달성</td>
+<td>Ev 오차율 10% 미만 목표. 구조 정보 없이 추정한 기준 오차는 중앙값 32.5~38.2%입니다. 입력 밖 Ev는 보장되지 않습니다</td>
 </tr>
 </tbody>
 </table>
 <h3 id="_3">주요 기술<a class="headerlink" href="#_3" title="Permanent link">&para;</a></h3>
 <ul>
-<li><strong>2-Stage 학습</strong>: S2R-HDR(구조) → Laval(물리 보정)</li>
+<li><strong>2-Stage 학습</strong>: 합성 pseudo-HDR + 실사 HDR(구조) → Laval(물리 보정)</li>
+<li><strong>노출 정렬</strong>: 모델 출력에 입력 측정값으로 구한 이미지별 배율을 곱함 (<code>s × G(w)</code>)</li>
 <li><strong>S2R-Adapter</strong>: 2-브랜치 도메인 적응 구조</li>
 <li><strong>DTAM</strong>: 이중 임계값 적응형 마스킹</li>
-<li><strong>Full FP32</strong>: 높은 동적 범위를 위한 정밀도 유지</li>
+<li><strong>FP32 저장, TF32 계산</strong>: 고휘도가 잘리지 않는 표현 범위 유지</li>
 </ul>
 <hr />
 <h2 id="_4">시스템 요구사항<a class="headerlink" href="#_4" title="Permanent link">&para;</a></h2>
 <h3 id="_5">필수 조건<a class="headerlink" href="#_5" title="Permanent link">&para;</a></h3>
 <ul>
-<li>Linux, Windows, 또는 macOS</li>
-<li>Python 3.8+</li>
-<li>NVIDIA GPU + CUDA 12.1</li>
-<li>PyTorch 2.1.0+</li>
-<li>OpenCV</li>
+<li>Linux (WSL2 포함)</li>
+<li>Python 3.10</li>
+<li>NVIDIA GPU + CUDA 12.8 빌드 PyTorch (<code>torch==2.7.1+cu128</code>)</li>
 </ul>
-<h3 id="_6">권장 하드웨어<a class="headerlink" href="#_6" title="Permanent link">&para;</a></h3>
+<h3 id="_6">하드웨어<a class="headerlink" href="#_6" title="Permanent link">&para;</a></h3>
 <ul>
-<li>NVIDIA RTX 5090 (32GB+ VRAM) - Full FP32 학습용</li>
-<li>또는 RTX 4090 (24GB) - Mixed Precision 학습용</li>
+<li>본 학습: NVIDIA RTX 5090 (32GB) 클라우드</li>
+<li>동작 확인: RTX 4070 Laptop (8GB). 소형 해상도로 전 경로를 확인했고, 512×1024 학습은 1스텝만 확인했습니다.</li>
 </ul>
 <hr />
 <h2 id="_7">빠른 시작<a class="headerlink" href="#_7" title="Permanent link">&para;</a></h2>
 <h3 id="1">1. 환경 설정<a class="headerlink" href="#1" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>conda<span class="w"> </span>create<span class="w"> </span>-n<span class="w"> </span>StyleLight_conda<span class="w"> </span><span class="nv">python</span><span class="o">=</span><span class="m">3</span>.8
-<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>conda<span class="w"> </span>activate<span class="w"> </span>StyleLight_conda
-<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>
-<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="c1"># PyTorch 설치 (CUDA 12.1)</span>
-<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>conda<span class="w"> </span>install<span class="w"> </span><span class="nv">pytorch</span><span class="o">==</span><span class="m">2</span>.1.0<span class="w"> </span><span class="nv">torchvision</span><span class="o">==</span><span class="m">0</span>.16.0<span class="w"> </span>pytorch-cuda<span class="o">=</span><span class="m">12</span>.1<span class="w"> </span>-c<span class="w"> </span>pytorch<span class="w"> </span>-c<span class="w"> </span>nvidia
-<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>
-<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="c1"># 필수 패키지</span>
-<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>pip<span class="w"> </span>install<span class="w"> </span>lpips<span class="w"> </span>wandb<span class="w"> </span>matplotlib<span class="w"> </span>dlib<span class="w"> </span>imageio<span class="w"> </span>einops
-<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>pip<span class="w"> </span>install<span class="w"> </span>imageio-ffmpeg<span class="w"> </span>ninja<span class="w"> </span>opencv-python<span class="w"> </span>OpenEXR<span class="w"> </span>pyexr<span class="w"> </span>scikit-image
-<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>pip<span class="w"> </span>install<span class="w"> </span>click<span class="w"> </span>psutil<span class="w"> </span>scipy<span class="w"> </span>requests<span class="w"> </span>tqdm<span class="w"> </span>tensorboard
-<a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>pip<span class="w"> </span>install<span class="w"> </span>skylibs<span class="w"> </span>colour-science
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/BBG-BBee/Stylelight_edit.git
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="nb">cd</span><span class="w"> </span>Stylelight_edit
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>conda<span class="w"> </span>create<span class="w"> </span>-n<span class="w"> </span>stylelight_cu128<span class="w"> </span><span class="nv">python</span><span class="o">=</span><span class="m">3</span>.10
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>conda<span class="w"> </span>activate<span class="w"> </span>stylelight_cu128
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="nv">torch</span><span class="o">==</span><span class="m">2</span>.7.1+cu128<span class="w"> </span><span class="nv">torchvision</span><span class="o">==</span><span class="m">0</span>.22.1+cu128<span class="w"> </span>--index-url<span class="w"> </span>https://download.pytorch.org/whl/cu128
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>pip<span class="w"> </span>install<span class="w"> </span>-r<span class="w"> </span>requirements.txt
 </code></pre></div>
 <p>자세한 환경 설정은 <a href="installation.html">환경 설정 가이드</a>를 참조하세요.</p>
 <h3 id="2">2. 학습 실행<a class="headerlink" href="#2" title="Permanent link">&para;</a></h3>
 <ul>
+<li>Stage 1 데이터 준비: <a href="../training/data-stage1.html">Stage 1 데이터</a></li>
 <li>Stage 1/2 학습 방법: <a href="../training/guide.html">학습 가이드</a></li>
 <li>기술적 배경: <a href="../technical/integrated-report.html">통합 보고서</a></li>
 </ul>
@@ -1477,7 +1502,7 @@
 </ul>
 <hr />
 <h2 id="_10">감사의 글<a class="headerlink" href="#_10" title="Permanent link">&para;</a></h2>
-<p>이 코드는 <a href="https://github.com/NVlabs/stylegan2-ada-pytorch">StyleGAN2-ada-pytorch</a>, <a href="https://github.com/danielroich/PTI">PTI</a>, <a href="https://github.com/soravux/skylibs">skylibs</a> 코드베이스를 기반으로 합니다.</p>
+<p>이 코드는 <a href="https://github.com/NVlabs/stylegan2-ada-pytorch">StyleGAN2-ada-pytorch</a>, <a href="https://github.com/danielroich/PTI">PTI</a>, <a href="https://github.com/soravux/skylibs">skylibs</a> 코드베이스를 기반으로 합니다. 초해상도에 <a href="https://github.com/JingyunLiang/SwinIR">SwinIR</a>(Apache-2.0)을 사용합니다.</p>
 
 
 

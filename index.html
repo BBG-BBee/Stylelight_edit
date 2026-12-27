@@ -260,7 +260,7 @@
   
     
   
-  학습 가이드
+  학습
 
         </a>
       </li>
@@ -483,7 +483,7 @@
   <a href="#_6" class="md-nav__link">
     <span class="md-ellipsis">
       
-        학습 가이드
+        학습
       
     </span>
   </a>
@@ -562,6 +562,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#4" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. 추론과 평가
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -605,8 +616,6 @@
   
     
     
-      
-        
       
         
       
@@ -713,34 +722,6 @@
 
               
             
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="getting-started/faq.html" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    FAQ
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
           </ul>
         </nav>
       
@@ -756,6 +737,10 @@
   
     
     
+      
+        
+      
+        
       
         
       
@@ -782,7 +767,7 @@
   <span class="md-ellipsis">
     
   
-    학습 가이드
+    학습
   
 
     
@@ -798,7 +783,7 @@
             <span class="md-nav__icon md-icon"></span>
             
   
-    학습 가이드
+    학습
   
 
           </label>
@@ -818,7 +803,63 @@
   <span class="md-ellipsis">
     
   
-    학습 실행
+    학습 가이드
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="training/data-stage1.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Stage 1 데이터
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="training/cli-reference.html" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    CLI 레퍼런스
   
 
     
@@ -1233,7 +1274,7 @@
   <a href="#_6" class="md-nav__link">
     <span class="md-ellipsis">
       
-        학습 가이드
+        학습
       
     </span>
   </a>
@@ -1312,6 +1353,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#4" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        4. 추론과 평가
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1360,7 +1412,8 @@
 <p><strong>물리적 정합성 기반 HDR 파노라마 생성 모델 문서</strong></p>
 <hr />
 <h2 id="_1">프로젝트 개요<a class="headerlink" href="#_1" title="Permanent link">&para;</a></h2>
-<p>23mm 렌즈(약 63° 화각)의 <strong>단일 NFoV HDR 이미지</strong>로부터 <strong>물리적으로 정확한 180° 반구형 HDR 파노라마</strong>를 생성합니다.</p>
+<p>HDR 사진 한 장(풀프레임 환산 23mm, 가로 4:3)으로 <strong>360° HDR 파노라마를 추정</strong>하고 전방 <strong>180°를 원형어안 HDR</strong>로 출력합니다. 렌즈의 초점거리는 바꿀 수 있습니다. 입력 영역은 측정값을 따르고, 입력 밖은 모델 예측입니다.</p>
+<p>코드 구현과 로컬 검증은 마쳤지만 본 학습 전이라 학습된 가중치는 없습니다. 검증 상태는 <a href="implementation/result.html">구현 결과</a>에 있습니다.</p>
 <h3 id="_2">핵심 목표<a class="headerlink" href="#_2" title="Permanent link">&para;</a></h3>
 <table>
 <thead>
@@ -1373,18 +1426,18 @@
 <tbody>
 <tr>
 <td><strong>DGP 정합성</strong></td>
-<td>주광 눈부심 확률 계산에 필요한 절대 휘도 정합성 확보</td>
-<td>-</td>
+<td>주광 눈부심 확률 계산에 필요한 휘도 정합성 향상</td>
+<td>예측과 정답 DGP의 차이 (등급 정확도는 보조)</td>
 </tr>
 <tr>
 <td><strong>전이 구간 복원</strong></td>
-<td>300~1000 cd/m² 구간 정밀 복원</td>
+<td>300~1,000 cd/m² 구간 복원</td>
 <td>RMSE_trans</td>
 </tr>
 <tr>
 <td><strong>수직 조도 정확도</strong></td>
 <td>Ev 오차율 최소화</td>
-<td>&lt; 10%</td>
+<td>&lt; 10% (구조 정보 없이 추정한 기준 오차는 중앙값 32.5~38.2%)</td>
 </tr>
 </tbody>
 </table>
@@ -1399,7 +1452,11 @@
 <tbody>
 <tr>
 <td><strong>2-Stage 학습</strong></td>
-<td>S2R-HDR(구조) → Laval(물리 보정)</td>
+<td>합성 pseudo-HDR + 실사 HDR(구조) → Laval(물리 보정)</td>
+</tr>
+<tr>
+<td><strong>노출 정렬</strong></td>
+<td>모델 출력에 입력 측정값으로 구한 이미지별 배율을 곱함 (<code>s × G(w)</code>)</td>
 </tr>
 <tr>
 <td><strong>S2R-Adapter</strong></td>
@@ -1410,8 +1467,8 @@
 <td>이중 임계값 적응형 마스킹</td>
 </tr>
 <tr>
-<td><strong>Full FP32</strong></td>
-<td>높은 동적 범위를 위한 정밀도 유지</td>
+<td><strong>FP32 저장, TF32 계산</strong></td>
+<td>고휘도가 잘리지 않는 표현 범위 유지</td>
 </tr>
 </tbody>
 </table>
@@ -1432,15 +1489,11 @@
 </tr>
 <tr>
 <td><a href="getting-started/installation.html">환경 설정</a></td>
-<td>CUDA 12.1 + GCC 12 환경 구성 (Linux/WSL2)</td>
-</tr>
-<tr>
-<td><a href="getting-started/faq.html">FAQ</a></td>
-<td>자주 발생하는 오류 해결</td>
+<td>torch 2.7.1 + CUDA 12.8 환경 구성 (Linux/WSL2)</td>
 </tr>
 </tbody>
 </table>
-<h3 id="_6">학습 가이드<a class="headerlink" href="#_6" title="Permanent link">&para;</a></h3>
+<h3 id="_6">학습<a class="headerlink" href="#_6" title="Permanent link">&para;</a></h3>
 <table>
 <thead>
 <tr>
@@ -1450,8 +1503,16 @@
 </thead>
 <tbody>
 <tr>
-<td><a href="training/guide.html">학습 실행</a></td>
-<td>Stage 1/2 학습 명령어 및 데이터 준비</td>
+<td><a href="training/guide.html">학습 가이드</a></td>
+<td>전체 흐름, 클라우드 확인 목록, 한계</td>
+</tr>
+<tr>
+<td><a href="training/data-stage1.html">Stage 1 데이터</a></td>
+<td>선별, 변환 결과 규격, 검증 게이트</td>
+</tr>
+<tr>
+<td><a href="training/cli-reference.html">CLI 레퍼런스</a></td>
+<td>모든 명령어 옵션</td>
 </tr>
 </tbody>
 </table>
@@ -1466,11 +1527,11 @@
 <tbody>
 <tr>
 <td><a href="implementation/plan.html">구현 계획</a></td>
-<td>마일스톤 M1~M6 정의</td>
+<td>초기 계획 (이력)</td>
 </tr>
 <tr>
 <td><a href="implementation/result.html">구현 결과</a></td>
-<td>수정/생성 파일 목록 및 변경 내용</td>
+<td>현재 구현과 검증 결과</td>
 </tr>
 </tbody>
 </table>
@@ -1484,12 +1545,12 @@
 </thead>
 <tbody>
 <tr>
-<td><a href="technical/s2r-adapter.html">S2R-Adapter</a></td>
-<td>2-브랜치 도메인 적응, 스케일 학습, TTA</td>
-</tr>
-<tr>
 <td><a href="technical/dtam.html">DTAM 이론</a></td>
 <td>이중 임계값 적응형 마스킹 수식 및 원리</td>
+</tr>
+<tr>
+<td><a href="technical/s2r-adapter.html">S2R-Adapter</a></td>
+<td>2-브랜치 도메인 적응, 스케일 학습, TTA</td>
 </tr>
 <tr>
 <td><a href="technical/milestones.html">마일스톤</a></td>
@@ -1504,46 +1565,62 @@
 <hr />
 <h2 id="_9">빠른 시작<a class="headerlink" href="#_9" title="Permanent link">&para;</a></h2>
 <h3 id="1">1. 환경 설정<a class="headerlink" href="#1" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>conda<span class="w"> </span>create<span class="w"> </span>-n<span class="w"> </span>StyleLight_conda<span class="w"> </span><span class="nv">python</span><span class="o">=</span><span class="m">3</span>.8
-<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>conda<span class="w"> </span>activate<span class="w"> </span>StyleLight_conda
-<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>
-<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="c1"># PyTorch + CUDA 12.1</span>
-<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>conda<span class="w"> </span>install<span class="w"> </span><span class="nv">pytorch</span><span class="o">==</span><span class="m">2</span>.1.0<span class="w"> </span><span class="nv">torchvision</span><span class="o">==</span><span class="m">0</span>.16.0<span class="w"> </span>pytorch-cuda<span class="o">=</span><span class="m">12</span>.1<span class="w"> </span>-c<span class="w"> </span>pytorch<span class="w"> </span>-c<span class="w"> </span>nvidia
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/BBG-BBee/Stylelight_edit.git
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="nb">cd</span><span class="w"> </span>Stylelight_edit
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>conda<span class="w"> </span>create<span class="w"> </span>-n<span class="w"> </span>stylelight_cu128<span class="w"> </span><span class="nv">python</span><span class="o">=</span><span class="m">3</span>.10
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>conda<span class="w"> </span>activate<span class="w"> </span>stylelight_cu128
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="nv">torch</span><span class="o">==</span><span class="m">2</span>.7.1+cu128<span class="w"> </span><span class="nv">torchvision</span><span class="o">==</span><span class="m">0</span>.22.1+cu128<span class="w"> </span>--index-url<span class="w"> </span>https://download.pytorch.org/whl/cu128
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>pip<span class="w"> </span>install<span class="w"> </span>-r<span class="w"> </span>requirements.txt
 </code></pre></div>
 <h3 id="2-stage-1">2. Stage 1 학습 (구조 학습)<a class="headerlink" href="#2-stage-1" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>python<span class="w"> </span>train_stage1.py<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">    </span>--data<span class="w"> </span>./data/s2r_hdr_processed<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">    </span>--outdir<span class="w"> </span>./training-runs-stage1<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="w">    </span>--gpus<span class="w"> </span><span class="m">1</span><span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="w">    </span>--batch<span class="w"> </span><span class="m">4</span><span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="w">    </span>--kimg<span class="w"> </span><span class="m">5000</span>
+<p>먼저 <a href="training/data-stage1.html">Stage 1 데이터</a>에 따라 pseudo-HDR 변환과 <code>ingest</code>를 마칩니다.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>python<span class="w"> </span>train_stage1.py<span class="w"> </span>--data<span class="w"> </span>stage1_root<span class="w"> </span>--outdir<span class="w"> </span>training-runs-stage1<span class="w"> </span>--batch<span class="w"> </span><span class="m">16</span><span class="w"> </span>--batch-gpu<span class="w"> </span><span class="m">4</span><span class="w"> </span>--snap<span class="w"> </span><span class="m">25</span>
 </code></pre></div>
 <h3 id="3-stage-2">3. Stage 2 학습 (물리 보정)<a class="headerlink" href="#3-stage-2" title="Permanent link">&para;</a></h3>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>python<span class="w"> </span>train_stage2.py<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">    </span>--stage1_ckpt<span class="w"> </span>./training-runs-stage1/network-snapshot.pkl<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">    </span>--data<span class="w"> </span>./data/laval_processed<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="w">    </span>--outdir<span class="w"> </span>./training-runs-stage2<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="w">    </span>--adapter_r1<span class="w"> </span><span class="m">1</span><span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="w">    </span>--adapter_r2<span class="w"> </span><span class="m">128</span><span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="w">    </span>--dtam_onset<span class="w"> </span><span class="m">300</span><span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="w">    </span>--dtam_peak<span class="w"> </span><span class="m">1000</span>
+<p>본 학습 전에 손실 가중치를 짧게 비교해 <code>--lambda_gan</code> 값을 정해야 합니다(<a href="training/guide.html">학습 가이드</a> 6.5절).</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>python<span class="w"> </span>precompute_inversion.py<span class="w"> </span>--stage1_ckpt<span class="w"> </span>stage1.pkl<span class="w"> </span>--data<span class="w"> </span>&lt;Laval&gt;<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">    </span>--split<span class="w"> </span>data_splits/laval_split.json<span class="w"> </span>--outdir<span class="w"> </span>pairs
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>python<span class="w"> </span>train_stage2.py<span class="w"> </span>--stage1_ckpt<span class="w"> </span>stage1.pkl<span class="w"> </span>--data<span class="w"> </span>&lt;Laval&gt;<span class="w"> </span>--pairs<span class="w"> </span>pairs/pairs.npz<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="w">    </span>--split<span class="w"> </span>data_splits/laval_split.json<span class="w"> </span>--outdir<span class="w"> </span>training-runs-stage2<span class="w"> </span>--batch<span class="w"> </span><span class="m">8</span><span class="w"> </span>--batch-gpu<span class="w"> </span><span class="m">4</span><span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="w">    </span>--lambda_gan<span class="w"> </span>&lt;고른<span class="w"> </span>값&gt;
+</code></pre></div>
+<h3 id="4">4. 추론과 평가<a class="headerlink" href="#4" title="Permanent link">&para;</a></h3>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>python<span class="w"> </span>inference/validation_pipeline.py<span class="w"> </span>--checkpoint<span class="w"> </span>stage2.pkl<span class="w"> </span>--input<span class="w"> </span>nfov.exr<span class="w"> </span>--focal_mm<span class="w"> </span><span class="m">23</span><span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="w">    </span>--sr<span class="w"> </span>swinir<span class="w"> </span>--sr_model<span class="w"> </span>&lt;pth&gt;<span class="w"> </span>--output<span class="w"> </span>fisheye.hdr
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>
+<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>python<span class="w"> </span>evaluate_physical.py<span class="w"> </span>--checkpoint<span class="w"> </span>stage2.pkl<span class="w"> </span>--data<span class="w"> </span>&lt;Laval&gt;<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="w">    </span>--split<span class="w"> </span>data_splits/laval_split.json<span class="w"> </span>--subset<span class="w"> </span><span class="nb">test</span><span class="w"> </span>--outdir<span class="w"> </span><span class="nb">eval</span><span class="w"> </span>--sr_model<span class="w"> </span>&lt;pth&gt;
 </code></pre></div>
 <hr />
 <h2 id="_10">파일 구조<a class="headerlink" href="#_10" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>Stylelight_edit/
-<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>├── train_stage1.py           # Stage 1 학습 스크립트
-<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>├── train_stage2.py           # Stage 2 학습 스크립트
-<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>├── training/
-<a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>│   ├── dtam.py               # DTAM 가중치 함수
-<a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>│   ├── pu21.py               # PU21 인코딩
-<a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a>│   ├── s2r_adapter.py        # S2R-Adapter (2-브랜치, 스케일 조절, TTA 함수)
-<a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a>│   ├── tta_augment.py        # TTA 증강 모듈 (ExpAug, WBAug, FlipAug, PermAug)
-<a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a>│   └── coaches/
-<a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a>│       └── my_coach.py       # MyCoach (train_with_tta 포함)
-<a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a>├── inference/
-<a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a>│   └── validation_pipeline.py
-<a id="__codelineno-3-13" name="__codelineno-3-13" href="#__codelineno-3-13"></a>└── metrics/
-<a id="__codelineno-3-14" name="__codelineno-3-14" href="#__codelineno-3-14"></a>    └── physical_metrics.py   # 물리적 평가 메트릭
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>Stylelight_edit/
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>├── train_stage1.py              # Stage 1 학습
+<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>├── precompute_inversion.py      # Stage 2용 (w, s) 짝 계산
+<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>├── train_stage2.py              # Stage 2 학습
+<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>├── evaluate_physical.py         # Laval test 평가
+<a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>├── data_preprocessing/
+<a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>│   ├── prepare_stage1.py        # 선별, 변환 결과 검증
+<a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a>│   └── prepare_datasets.py      # Laval 전처리, 분할
+<a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a>├── data_splits/                 # Laval 분할, 선별 목록
+<a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a>├── training/
+<a id="__codelineno-4-11" name="__codelineno-4-11" href="#__codelineno-4-11"></a>│   ├── dataset.py               # HDRMixedDataset, InversionPairDataset
+<a id="__codelineno-4-12" name="__codelineno-4-12" href="#__codelineno-4-12"></a>│   ├── loss.py                  # StyleGAN2Loss, Stage2Loss, PhysicalLoss, ConsistencyLoss
+<a id="__codelineno-4-13" name="__codelineno-4-13" href="#__codelineno-4-13"></a>│   ├── networks.py              # G 출력 헤드
+<a id="__codelineno-4-14" name="__codelineno-4-14" href="#__codelineno-4-14"></a>│   ├── dtam.py                  # DTAM 가중치 함수
+<a id="__codelineno-4-15" name="__codelineno-4-15" href="#__codelineno-4-15"></a>│   ├── pu21.py                  # 공식 PU21 인코딩
+<a id="__codelineno-4-16" name="__codelineno-4-16" href="#__codelineno-4-16"></a>│   ├── s2r_adapter.py           # S2R-Adapter, 불확실성 스케일 조절
+<a id="__codelineno-4-17" name="__codelineno-4-17" href="#__codelineno-4-17"></a>│   ├── tta_augment.py           # TTA 증강
+<a id="__codelineno-4-18" name="__codelineno-4-18" href="#__codelineno-4-18"></a>│   ├── projectors/w_projector.py # HDR inversion, 튜닝
+<a id="__codelineno-4-19" name="__codelineno-4-19" href="#__codelineno-4-19"></a>│   └── coaches/my_coach.py      # 추론 파이프라인의 얇은 진입점
+<a id="__codelineno-4-20" name="__codelineno-4-20" href="#__codelineno-4-20"></a>├── inference/
+<a id="__codelineno-4-21" name="__codelineno-4-21" href="#__codelineno-4-21"></a>│   ├── validation_pipeline.py   # NFoV → fisheye HDR
+<a id="__codelineno-4-22" name="__codelineno-4-22" href="#__codelineno-4-22"></a>│   ├── super_resolution.py      # SwinIR, 에너지 역투영
+<a id="__codelineno-4-23" name="__codelineno-4-23" href="#__codelineno-4-23"></a>│   ├── network_swinir.py        # SwinIR 공식 코드 (Apache-2.0)
+<a id="__codelineno-4-24" name="__codelineno-4-24" href="#__codelineno-4-24"></a>│   └── tta.py                   # Test-Time Adaptation
+<a id="__codelineno-4-25" name="__codelineno-4-25" href="#__codelineno-4-25"></a>├── metrics/physical_metrics.py  # 물리적 평가 메트릭
+<a id="__codelineno-4-26" name="__codelineno-4-26" href="#__codelineno-4-26"></a>├── utils/hdr_utils.py           # HDR 입출력, NFoV/ERP 기하
+<a id="__codelineno-4-27" name="__codelineno-4-27" href="#__codelineno-4-27"></a>└── tests/                       # pytest
 </code></pre></div>
 <hr />
 <h2 id="_11">핵심 기술 요약<a class="headerlink" href="#_11" title="Permanent link">&para;</a></h2>
@@ -1558,7 +1635,7 @@
 <tbody>
 <tr>
 <td><strong>DTAM</strong></td>
-<td>전이 구간(300~1000 cd/m²)에 높은 학습 가중치 부여</td>
+<td>전이 구간(300~1,000 cd/m²)에 높은 학습 가중치 부여</td>
 <td><code>training/dtam.py</code></td>
 </tr>
 <tr>
@@ -1573,13 +1650,13 @@
 </tr>
 <tr>
 <td><strong>스케일 학습</strong></td>
-<td>파인튜닝 시 scale1, scale2 자동 최적화</td>
+<td><code>--learn_scales</code>로 scale1, scale2 학습 (선택)</td>
 <td><code>training/s2r_adapter.py</code></td>
 </tr>
 <tr>
 <td><strong>TTA</strong></td>
 <td>불확실성 기반 동적 스케일 조절 (선택적)</td>
-<td><code>training/tta_augment.py</code></td>
+<td><code>inference/tta.py</code></td>
 </tr>
 <tr>
 <td><strong>Softplus</strong></td>
@@ -1587,9 +1664,14 @@
 <td><code>training/networks.py</code></td>
 </tr>
 <tr>
-<td><strong>Full FP32</strong></td>
-<td>HDR 동적 범위 정밀하게 표현</td>
-<td><code>train.py</code></td>
+<td><strong>노출 정렬</strong></td>
+<td>모델 출력을 입력 측정값에 맞추는 이미지별 배율</td>
+<td><code>training/projectors/w_projector.py</code></td>
+</tr>
+<tr>
+<td><strong>FP32 저장, TF32 계산</strong></td>
+<td>고휘도가 잘리지 않는 표현 범위 유지</td>
+<td><code>torch_utils/misc.py</code>의 <code>set_tf32</code></td>
 </tr>
 </tbody>
 </table>
